@@ -3,3 +3,5 @@ vendor/
 *.log
 *.ppm
 *.qemu
+*.wav
+*.png

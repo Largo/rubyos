@@ -2,6 +2,7 @@
 # drive.sh OUT "cmd1" "cmd2"... : boot, type commands, screendump
 out=$1; shift
 key() {
+  case "$1" in "") echo "sendkey spc 30"; return;; esac
   case "$1" in
     ' ') k=spc;; '.') k=dot;; ',') k=comma;; '-') k=minus;; '=') k=equal;; ';') k=semicolon;; "'") k=apostrophe;;
     '/') k=slash;; '[') k=bracket_left;; ']') k=bracket_right;; '\') k=backslash;;
@@ -12,5 +13,26 @@ key() {
   esac
   echo "sendkey $k 30"
 }
-{ sleep 4; for c in "$@"; do i=1; while [ $i -le ${#c} ]; do key "$(printf %s "$c" | cut -c$i)"; sleep 0.12; i=$((i+1)); done; echo "sendkey ret 30"; sleep 2; done
-  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout 280 qemu-system-x86_64 -m 256 -kernel /os/build/rubyos.elf -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1
+# Each argument: plain text is typed, then Enter. "~text" is typed without Enter.
+# "!sleep N" waits, "!shot NAME" saves NAME.ppm now, "!home" puts the pointer at
+# the top left, "!click X Y" clicks at (X, Y) from there, "!dclick X Y" twice;
+# any other "!cmd" goes to the QEMU monitor as is ("!sendkey f5", "!mouse_move 10 0").
+# BOOT_WAIT (seconds, default 15) is the wait before the first argument.
+type_text() { c=$1; i=1; while [ $i -le ${#c} ]; do key "$(printf %s "$c" | cut -c$i)"; sleep 0.08; i=$((i+1)); done; }
+home() { for n in 1 2 3 4 5 6; do echo "mouse_move -400 -400"; sleep 0.05; done; }
+moveto() { x=$1; y=$2; while [ $x -gt 0 ] || [ $y -gt 0 ]; do dx=$((x > 200 ? 200 : x)); dy=$((y > 200 ? 200 : y)); echo "mouse_move $dx $dy"; x=$((x - dx)); y=$((y - dy)); sleep 0.05; done; }
+click() { echo "mouse_button 1"; sleep 0.15; echo "mouse_button 0"; sleep 0.15; }
+{ sleep ${BOOT_WAIT:-15}
+  for c in "$@"; do
+    case "$c" in
+      "!sleep "*) sleep ${c#!sleep } ;;
+      "!shot "*) echo "screendump /os/${c#!shot }.ppm"; sleep 1 ;;
+      "!home") home ;;
+      "!click "*) home; set -- ${c#!click }; moveto $1 $2; sleep 0.3; click; sleep 1 ;;
+      "!dclick "*) home; set -- ${c#!dclick }; moveto $1 $2; sleep 0.3; echo "mouse_button 1"; echo "mouse_button 0"; echo "mouse_button 1"; echo "mouse_button 0"; sleep 1 ;;
+      "!"*) echo "${c#!}"; sleep 0.3 ;;
+      "~"*) type_text "${c#\~}"; sleep 0.5 ;;
+      *) type_text "$c"; echo "sendkey ret 30"; sleep 2 ;;
+    esac
+  done
+  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 -kernel /os/build/rubyos.elf -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1

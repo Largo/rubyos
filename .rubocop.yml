@@ -1,0 +1,57 @@
+# RubyOS is compiled by Spinel, which takes a subset of Ruby. Some cops ask
+# for forms it handles worse, or that cost speed in pixel loops.
+AllCops:
+  TargetRubyVersion: 3.4
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - "lib/font_data.rb" # generated
+    - "vendor/**/*"
+    - "build/**/*"
+
+# Pixel loops are long, flat `while` loops on purpose: no blocks, no
+# allocation per pixel.
+Metrics/MethodLength:
+  Max: 45
+Metrics/AbcSize:
+  Max: 70
+Metrics/CyclomaticComplexity:
+  Max: 20
+Metrics/PerceivedComplexity:
+  Max: 20
+Metrics/BlockLength:
+  Max: 40
+Metrics/ClassLength:
+  Max: 500
+Metrics/ModuleLength:
+  Max: 300
+Metrics/ParameterLists:
+  Max: 10
+  CountKeywordArgs: false
+Layout/LineLength:
+  Max: 120
+
+# Strings are built up in place (the terminal, the editor)
+Style/FrozenStringLiteralComment:
+  Enabled: false
+Style/Documentation:
+  Enabled: false
+# Spinel compiles `format` and `%` alike; format reads better here
+Style/FormatStringToken:
+  Enabled: false
+# ffi_func and the scheduler use the plain forms
+Style/GlobalStdStream:
+  Enabled: false
+Naming/MethodParameterName:
+  AllowedNames: [x, y, w, h, r, c, a, b, g, i, j, k, n, e, cx, cy, dx, dy, sx, sy, sw, sh, x0, y0, x1, y1, x2, y2, px, py, io, id, to]
+# In pixel loops these suggestions allocate an Array per pixel
+# ([a, b].max) or call a method Spinel may not inline (x.zero?, a.anybits?(b))
+Style/MinMaxComparison:
+  Enabled: false
+Style/NumericPredicate:
+  Enabled: false
+Style/BitwisePredicate:
+  Enabled: false
+# Small classes that belong together (an event and its decoder) share a file
+Style/OneClassPerFile:
+  Enabled: false

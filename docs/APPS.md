@@ -1,0 +1,126 @@
+# Writing RubyOS apps
+
+Everything on screen is drawn by Ruby: `lib/gfx.rb` (canvas, fonts, theme),
+`lib/wm.rb` (windows, taskbar, start menu), `lib/app.rb` (the app contract).
+Spinel compiles all of it, with `os.rb`, into one C file that becomes the kernel.
+
+## Rules
+
+1. **Ruby first.** Write apps, drivers and file formats in Ruby. Add C to
+   `kernel.c` only for a single CPU instruction or a memory access Ruby can't
+   express, and keep it to a few lines (see `hw_poke32`, `hw_dma`).
+2. **Readable Ruby.** Descriptive names (`cursor_line`, not `cl`), small
+   methods, a comment where the why isn't obvious. `rubocop` must report no
+   offenses; don't relax `.rubocop.yml` to get there.
+3. **Spinel's subset.** No `eval`, `define_method`, `method_missing`,
+   `instance_variable_get`, refinements or `ObjectSpace`. Keep a variable to
+   one type (Integer *or* nil, not both, in hot code). Integers are 64-bit and
+   raise on overflow. Use `while` loops in per-pixel code: a block per pixel
+   is fine for 10,000 pixels, too slow for a million.
+4. **One app per file** in `apps/`, registered in `apps/registry.rb`
+   (`NAMES` and `make`). Each new file is `require_relative`d from
+   `os.rb`. Avoid editing the other `lib/` files; if you need a helper there,
+   add it, keep it general and mention it in your summary.
+
+## The app contract (`lib/app.rb`)
+
+```ruby
+class Notes < App
+  def title = 'Notes'          # window title and taskbar label
+  def icon_glyph = '✎'          # one or two characters for the desktop icon
+  def icon_color = 0xFF3B82F6   # icon tile color, 0xAARRGGBB
+  def initial_size = [520, 360] # client area, without the 34 px title bar
+
+  def initialize
+    super
+    @text = +''
+  end
+
+  def draw(canvas)              # repaint everything; canvas is the client area, (0, 0) at its top left
+    canvas.clear(Theme::WINDOW)
+    canvas.text(16, 16, @text, Theme::TEXT)
+  end
+
+  def key(event)                # event.name ('a', 'enter', 'f5', 'up'...), .char, .shift, .ctrl, .alt
+    @text << event.char if event.char
+    invalidate                  # ask for draw on the next frame
+  end
+end
+```
+
+- `draw(canvas)` runs only after `invalidate`. Window size: `width`, `height`.
+- `mouse(event)`: `event.kind` is `down`, `up`, `drag`, `move` or `wheel`;
+  `event.x`, `event.y` are client coordinates; `event.clicks` is 2 on a
+  double click; `event.wheel` is ±1. Drags keep coming while the button is held.
+- `tick` runs every frame (about 30–60 per second under QEMU); for animation, check
+  `Port.ticks` (100 per second) and call `invalidate` when something changed.
+- `resized(width, height)`, `closed`, `open_file(name)` (when opened with a file).
+- `write(text)` gets what `puts` prints while `RubyOS.stdout_sink == self`.
+- Esc (with the start menu open), Alt+Tab and Ctrl+W go to the window manager;
+  every other key goes to the focused app.
+
+## The system
+
+- `RubyOS.launch('Notes')`, `RubyOS.open_file('Code', 'hello.rb')`
+- `RubyOS.wm.notify('Saved')` shows a toast.
+- `RubyOS.files`: an in-memory file store. `[]`, `read`, `[]=`, `names`, `exist?`, `delete`.
+- `RubyOS.sched.spawn('name') { ... Fiber.yield ... }`: a cooperative task.
+  Everything shares one CPU: a long loop in `tick` freezes the desktop.
+- `Clock.hm`, `Clock.year` etc. read the hardware clock; `Port.ticks` counts 10 ms.
+- Hardware: `Port.inb/outb/inw/outw/inl/outl`, `Port.peek32/poke32(address)`,
+  `PCI.find(vendor, device)` → device number or -1, `PCI.bar(device, n)`,
+  `PCI.enable(device)` (bus mastering), `HW.hw_dma(bytes)` → physically
+  contiguous memory (1 MB in total), `HW.hw_map(phys, bytes)` for MMIO.
+  `HW.hw_peek8/poke8/peek16/poke16/peek32/poke32` access memory by address.
+- `Fluxpinel.eval(source)` runs Ruby source in the interpreter and returns the
+  value; an error in it raises in the caller (rescue `StandardError`). Set
+  `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
+  to receive the output. The interpreter sees the compiled classes
+  (`RubyOS`, `Canvas`, `Port`...).
+
+## Drawing (`lib/gfx.rb`)
+
+Colors are `0xAARRGGBB` Integers; alpha below 255 blends. `Gfx.rgb(r, g, b, a = 255)`,
+`Gfx.mix(from, to, amount_0_to_255)`, `Gfx.alpha(color, a)`.
+
+| Canvas method | |
+|---|---|
+| `clear(color)`, `fill(x, y, w, h, color)` | |
+| `grad(x, y, w, h, from, to, horizontal: false)` | gradient |
+| `rrect(x, y, w, h, radius, color)`, `rrect_line(...)` | rounded rectangle, anti-aliased |
+| `circle(cx, cy, radius, color)`, `line(x0, y0, x1, y1, color)`, `tri(x0, y0, x1, y1, x2, y2, color)` | |
+| `shadow(x, y, w, h, radius, size, alpha)` | soft drop shadow |
+| `text(x, y, str, color, font = Gfx::UI)` → x after the text | `y` is the top of the line |
+| `text_w(str, font)`, `font_h(font)`, `text_center(x, y, w, h, str, color, font)` | |
+| `button(x, y, w, h, label, hot: false, primary: false)` | standard button |
+| `clip(x, y, w, h)`, `noclip` | |
+| `draw(src, x, y)`, `draw_alpha(src, x, y)`, `blit(src, dx, dy, sx:, sy:, w:, h:, alpha:)`, `scale(src, x, y, w, h)` | other canvases |
+
+Fonts: `Gfx::UI` (14 px), `BOLD`, `MONO` (14 px, fixed width), `SMALL` (12),
+`TITLE` (22), `HUGE` (56). Glyphs: ASCII, Latin-1 letters and
+`—–‘’“”•…▶◀■●○♪♫✓✕↑↓←→☰★☀°±×÷€£¥©⏸⏮⏭⏹⚙⌫▲▼◆█▌│─`; others draw as `?`.
+To add glyphs, extend `EXTRA` in `tools/mkfont.py` and regenerate
+`lib/font_data.rb`.
+
+Colors from `Theme`: `WINDOW` (app background), `PANEL`, `FIELD`, `BORDER`,
+`TEXT`, `DIM`, `FAINT`, `ACCENT` (ruby red), `ACCENT2`, `BLUE`, `GREEN`,
+`YELLOW`, `ORANGE`, `SELECTION`. Use them so the apps look like one system:
+dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
+
+## Build and test
+
+```sh
+SPINEL=/root/workspace/rubyos/vendor/spinel RUBYOS_RT=/root/workspace/rubyos/build/rt.a ./build.sh
+docker run --rm -e BOOT_WAIT=30 -v $PWD:/os rubyos-qemu sh /os/drive.sh NAME "!dclick 66 46" "!sleep 3" "~print 1" "!sendkey f5" "!shot NAME-a"
+python3 -c "from PIL import Image; Image.open('NAME-a.ppm').save('NAME-a.png')"   # then look at it
+```
+
+The build takes about a minute; the desktop is up about 30 s after boot
+(QEMU emulates the CPU). `drive.sh` arguments: plain text is typed and Enter
+pressed; `~text` is typed without Enter; `!click X Y` / `!dclick X Y` click
+at screen coordinates; `!sendkey f5` (or `ctrl-s`, `ret`, `up`...) sends a key;
+`!sleep N`; `!shot NAME` saves `NAME.ppm`. The serial log (`Serial.log` and
+crashes) goes to `NAME.log`, the sound card's output to `NAME.wav`.
+Desktop icons sit in a column at x = 66, y = 46 + 92 × index (7 per column, next column
+104 px to the right), in `Apps::NAMES` order;
+the start menu button is at (28, 696). The screen is 1280 × 720.

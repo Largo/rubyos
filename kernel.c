@@ -82,8 +82,10 @@ __attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #U
 
 /* ---- interrupts: only record the event; Ruby handles it ---- */
 static volatile u64 ticks; static volatile u8 keys[256]; static volatile u8 kr, kw;
+static volatile u8 mice[256]; static volatile u8 mr, mw;
 __attribute__((interrupt)) static void on_timer(struct iframe *f){ ticks++; out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_mouse(struct iframe *f){ mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
 
 static struct { uint16_t lo,sel; u8 ist,type; uint16_t mid; u32 hi,z; } __attribute__((packed)) idt[256];
 static void gate(int n, void *h, int ist){ u64 a=(u64)h; idt[n].lo=a; idt[n].sel=8; idt[n].ist=ist; idt[n].type=0x8E; idt[n].mid=a>>16; idt[n].hi=a>>32; }
@@ -131,7 +133,7 @@ void kmain(u32 *mbi){
   u64 t=(u64)&tss; tss.ist[0]=(u64)(ist1+sizeof ist1); tss.ist[1]=(u64)(ist2+sizeof ist2); tss.iomap=sizeof tss;
   gdt[3]=(sizeof tss-1)|((t&0xFFFFFF)<<16)|(0x89UL<<40)|((t>>24&0xFF)<<56); gdt[4]=t>>32;
   __asm__ volatile("ltr %w0"::"r"(0x18));
-  gate(6,on_ud,1); gate(13,on_gp,1); gate(14,on_fault,1); gate(32,on_timer,2); gate(33,on_key,2);
+  gate(6,on_ud,1); gate(13,on_gp,1); gate(14,on_fault,1); gate(32,on_timer,2); gate(33,on_key,2); gate(44,on_mouse,2);
   struct { uint16_t n; u64 p; } __attribute__((packed)) idtr={sizeof idt-1,(u64)idt};
   __asm__ volatile("lidt %0"::"m"(idtr));
   wrmsr(0xC0000081,(0x08UL<<32)); wrmsr(0xC0000082,(u64)syscall_entry); wrmsr(0xC0000084,0x700);
@@ -156,5 +158,20 @@ void hw_sti(void){ __asm__ volatile("sti"); }
 void hw_hlt(void){ __asm__ volatile("hlt"); }
 long hw_ticks(void){ return ticks; }
 long hw_key(void){ return kr==kw ? -1 : keys[kr++]; }
+long hw_mouse(void){ return mr==mw ? -1 : mice[mr++]; }
+/* device memory (a PCI BAR) above the first GB: identity-mapped, 2 MB pages */
+long hw_map(long phys, long len){
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(!(*e&1)) { *e=a|0x83|0x18; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  return phys;
+}
+/* physically contiguous memory for DMA (a sound card's buffers): identity-mapped */
+static u8 dma_pool[1<<20] __attribute__((aligned(4096))); static u64 dma_used;
+long hw_dma(long len){ u64 a=(u64)dma_pool+dma_used; len=(len+4095)&~4095L; if (dma_used+len>sizeof dma_pool) return 0; dma_used+=len; for(long i=0;i<len;i++) ((u8*)a)[i]=0; return (long)a; }
+void hw_outw(long p,long v){ __asm__ volatile("outw %w0,%w1"::"a"((uint16_t)v),"Nd"((uint16_t)p)); }
+long hw_inw(long p){ uint16_t v; __asm__ volatile("inw %w1,%w0":"=a"(v):"Nd"((uint16_t)p)); return v; }
+void hw_poke32(long a,long v){ *(volatile u32*)a=v; }
+long hw_peek32(long a){ return *(volatile u32*)a; }
+void hw_poke8(long a,long v){ *(volatile u8*)a=v; }
+long hw_peek8(long a){ return *(volatile u8*)a; }
 long hw_stdout(void){ if (outr==outw) fflush(0); return outr==outw ? -1 : (u8)out[outr++%sizeof out]; }
 long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }

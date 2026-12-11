@@ -1,0 +1,204 @@
+# Keyboard and mouse: PS/2, decoded in Ruby. The C side only queues the bytes.
+
+# One key press. name: "a", "enter", "f5", "up" ...; char: the text it types ("" for none)
+class KeyEvent
+  attr_reader :name, :char, :shift, :ctrl, :alt
+
+  def initialize(name, char, shift, ctrl, alt)
+    @name = name
+    @char = char
+    @shift = shift
+    @ctrl = ctrl
+    @alt = alt
+  end
+end
+
+# kind: "down", "up", "move" (no button), "drag" (a button held), "wheel"
+# x, y: in the receiver's coordinates; button: 1 left, 2 right, 3 middle; wheel: -1 up, 1 down
+class MouseEvent
+  attr_reader :kind, :x, :y, :button, :wheel, :clicks
+
+  def initialize(kind, x, y, button, wheel, clicks = 1)
+    @kind = kind
+    @x = x
+    @y = y
+    @button = button
+    @wheel = wheel
+    @clicks = clicks
+  end
+
+  def at(x, y) = MouseEvent.new(@kind, x, y, @button, @wheel, @clicks)
+end
+
+# scancode set 1, US layout
+class Keyboard
+  PLAIN = "\0\e1234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ".freeze
+  SHIFT = "\0\e!@\#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ".freeze
+  EXTENDED = { 0x48 => 'up', 0x50 => 'down', 0x4B => 'left', 0x4D => 'right', 0x47 => 'home', 0x4F => 'end',
+               0x49 => 'pgup', 0x51 => 'pgdn', 0x53 => 'delete', 0x52 => 'insert', 0x1C => 'enter', 0x35 => '/' }.freeze
+  FKEYS = { 0x3B => 'f1', 0x3C => 'f2', 0x3D => 'f3', 0x3E => 'f4', 0x3F => 'f5', 0x40 => 'f6',
+            0x41 => 'f7', 0x42 => 'f8', 0x43 => 'f9', 0x44 => 'f10', 0x57 => 'f11', 0x58 => 'f12' }.freeze
+
+  def initialize
+    @plain = PLAIN.bytes
+    @shifted = SHIFT.bytes
+    @shift = false
+    @ctrl = false
+    @alt = false
+    @caps = false
+    @ext = false
+  end
+
+  # the key presses since the last poll
+  def poll
+    out = []
+    while (code = HW.hw_key) >= 0
+      if code == 0xE0
+        @ext = true
+        next
+      end
+      ext = @ext
+      @ext = false
+      release = code >= 0x80
+      code &= 0x7F
+      case code
+      when 0x2A, 0x36 then @shift = !release
+      when 0x1D then @ctrl = !release
+      when 0x38 then @alt = !release
+      else
+        next if release
+
+        ev = decode(code, ext)
+        out << ev if ev
+      end
+    end
+    out
+  end
+
+  def decode(code, ext)
+    if ext
+      name = EXTENDED[code]
+      return nil unless name
+      return KeyEvent.new('enter', "\n", @shift, @ctrl, @alt) if name == 'enter'
+
+      return KeyEvent.new(name, '', @shift, @ctrl, @alt)
+    end
+    if code == 0x3A
+      @caps = !@caps
+      return nil
+    end
+    f = FKEYS[code]
+    return KeyEvent.new(f, '', @shift, @ctrl, @alt) if f
+    return nil if code >= @plain.size
+
+    b = (@shift ? @shifted : @plain)[code]
+    return nil if b == 0
+
+    ch = b.chr
+    ch = (@shift ? ch.downcase : ch.upcase) if @caps && ch.match?(/[a-zA-Z]/)
+    case b
+    when 10 then KeyEvent.new('enter', "\n", @shift, @ctrl, @alt)
+    when 8 then KeyEvent.new('backspace', '', @shift, @ctrl, @alt)
+    when 9 then KeyEvent.new('tab', "\t", @shift, @ctrl, @alt)
+    when 27 then KeyEvent.new('esc', '', @shift, @ctrl, @alt)
+    when 32 then KeyEvent.new('space', ' ', @shift, @ctrl, @alt)
+    else KeyEvent.new(@plain[code].chr, @ctrl || @alt ? '' : ch, @shift, @ctrl, @alt)
+    end
+  end
+end
+
+# a PS/2 mouse with a wheel (IntelliMouse), on IRQ 12
+class Mouse
+  attr_reader :x, :y, :buttons, :wheel
+
+  def initialize(w, h)
+    @w = w
+    @h = h
+    @x = w / 2
+    @y = h / 2
+    @buttons = 0
+    @wheel = 0
+    @packet = []
+    @size = 3
+    @states = []
+  end
+
+  # the [x, y, buttons] of each packet since the last call: a click shorter
+  # than a frame is still a press and a release
+  def take_states
+    s = @states
+    @states = []
+    s
+  end
+
+  def wait_write = (nil while HW.hw_inb(0x64) & 2 != 0)
+
+  def wait_read
+    n = 0
+    n += 1 while HW.hw_inb(0x64) & 1 == 0 && n < 100_000
+  end
+
+  def command(byte)
+    wait_write
+    HW.hw_outb(0x64, 0xD4)
+    wait_write
+    HW.hw_outb(0x60, byte)
+    wait_read
+    HW.hw_inb(0x60) # the ACK
+  end
+
+  # before IRQ 12 is unmasked: the answers are read here, not queued
+  def setup
+    wait_write
+    HW.hw_outb(0x64, 0xA8) # the second port on
+    wait_write
+    HW.hw_outb(0x64, 0x20)
+    wait_read
+    config = (HW.hw_inb(0x60) | 2) & ~0x20
+    wait_write
+    HW.hw_outb(0x64, 0x60)
+    wait_write
+    HW.hw_outb(0x60, config)
+    command(0xF6)
+    [200, 100, 80].each do |rate| # the IntelliMouse knock: a wheel
+      command(0xF3)
+      command(rate)
+    end
+    command(0xF2)
+    wait_read
+    @size = HW.hw_inb(0x60) == 3 ? 4 : 3
+    command(0xF4)
+  end
+
+  # reads the queued bytes; answers true when something changed
+  def poll
+    changed = false
+    while (b = HW.hw_mouse) >= 0
+      next if @packet.empty? && (b & 8) == 0 # resynchronize
+
+      @packet << b
+      next if @packet.size < @size
+
+      flags = @packet[0]
+      dx = @packet[1] - ((flags & 0x10) == 0 ? 0 : 256)
+      dy = @packet[2] - ((flags & 0x20) == 0 ? 0 : 256)
+      if @size == 4
+        z = @packet[3] & 0x0F
+        @wheel += z >= 8 ? z - 16 : z
+      end
+      @x = (@x + dx).clamp(0, @w - 1)
+      @y = (@y - dy).clamp(0, @h - 1)
+      @buttons = flags & 7
+      @states << [@x, @y, @buttons]
+      @packet = []
+      changed = true
+    end
+    changed
+  end
+
+  def take_wheel
+    w = @wheel
+    @wheel = 0
+    w
+  end
+end
