@@ -1,0 +1,121 @@
+/* The part that cannot be Ruby: what must exist before Ruby's runtime can
+   allocate memory (paging, faults, the ~20 syscalls musl makes). */
+#include <stdint.h>
+#include <stddef.h>
+#include <sys/syscall.h>
+typedef uint64_t u64; typedef uint32_t u32; typedef uint8_t u8;
+#define PAGE 4096UL
+#define VBASE 0x10000000000UL
+extern u64 pml4[], gdt[]; extern char _end[], __tdata_start[], __tdata_end[], __tbss_end[];
+void syscall_entry(void); void enter_user(void *);
+
+static inline void out8(uint16_t p, u8 v){ __asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
+static inline u8 in8(uint16_t p){ u8 v; __asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
+static inline void wrmsr(u32 m, u64 v){ __asm__ volatile("wrmsr"::"c"(m),"a"((u32)v),"d"((u32)(v>>32))); }
+static void serial(char c){ while(!(in8(0x3FD)&0x20)); out8(0x3F8,c); }
+static void say(const char*s){ while(*s) serial(*s++); }
+static void hex(u64 v){ for(int i=60;i>=0;i-=4) serial("0123456789abcdef"[(v>>i)&15]); }
+static void halt(void){ for(;;) __asm__ volatile("cli;hlt"); }
+
+/* ---- physical frames + demand-paged anonymous memory ---- */
+static u64 next_frame, top_frame, free_list, used_frames, faults, vnext = VBASE;
+static u64 frame(void){
+  u64 f = free_list;
+  if (f) free_list = *(u64*)f;
+  else { if (next_frame >= top_frame) { say("\nPANIC: out of memory\n"); halt(); } f = next_frame; next_frame += PAGE; }
+  used_frames++;
+  u64 *p=(u64*)f; for (int i=0;i<512;i++) p[i]=0;
+  return f;
+}
+static u64 *pte(u64 va, int make){
+  u64 *t = pml4;
+  for (int s=39; s>12; s-=9){
+    u64 *e=&t[(va>>s)&511];
+    if (!(*e&1)) { if(!make) return 0; *e = frame()|3; }
+    t=(u64*)(*e & ~0xFFFUL);
+  }
+  return &t[(va>>12)&511];
+}
+static void release(u64 va, u64 len){
+  for (u64 a=va,e=va+len; a<e; ){
+    u64 *p=pte(a,0);
+    if (!p) { a=(a|0x1FFFFF)+1; continue; }
+    if (*p&1){ u64 f=*p&~0xFFFUL; *p=0; __asm__ volatile("invlpg (%0)"::"r"(a)); *(u64*)f=free_list; free_list=f; used_frames--; }
+    a+=PAGE;
+  }
+}
+struct iframe { u64 ip, cs, fl, sp, ss; };
+__attribute__((interrupt)) static void on_fault(struct iframe *f, u64 err){
+  u64 va; __asm__ volatile("mov %%cr2,%0":"=r"(va));
+  if (!(err&1) && va>=VBASE && va<vnext){ faults++; *pte(va,1)=frame()|3; return; }
+  say("\nPANIC: page fault at "); hex(va); say(" rip "); hex(f->ip); say("\n"); halt();
+}
+__attribute__((interrupt)) static void on_gp(struct iframe *f, u64 err){ say("\nPANIC: #GP rip "); hex(f->ip); say("\n"); halt(); }
+__attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #UD rip "); hex(f->ip); say("\n"); halt(); }
+
+/* ---- interrupts: only record the event; Ruby handles it ---- */
+static volatile u64 ticks; static volatile u8 keys[256]; static volatile u8 kr, kw;
+__attribute__((interrupt)) static void on_timer(struct iframe *f){ ticks++; out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
+
+static struct { uint16_t lo,sel; u8 ist,type; uint16_t mid; u32 hi,z; } __attribute__((packed)) idt[256];
+static void gate(int n, void *h, int ist){ u64 a=(u64)h; idt[n].lo=a; idt[n].sel=8; idt[n].ist=ist; idt[n].type=0x8E; idt[n].mid=a>>16; idt[n].hi=a>>32; }
+static struct { u32 r0; u64 rsp[3], r1, ist[7], r2; uint16_t r3, iomap; } __attribute__((packed)) tss;
+static u8 ist1[16384] __attribute__((aligned(16))), ist2[16384] __attribute__((aligned(16)));
+
+struct iov { const char *p; size_t n; };
+long syscall_c(long a, long b, long c, long d, long e, long f, long nr){
+  switch (nr) {
+  case SYS_write: for(long i=0;i<c;i++) serial(((char*)b)[i]); return c;
+  case SYS_writev: { long t=0; struct iov*v=(void*)b; for(long i=0;i<c;i++){ for(size_t j=0;j<v[i].n;j++) serial(v[i].p[j]); t+=v[i].n; } return t; }
+  case SYS_mmap: { if ((int)e>=0) return -19; if (d&0x10) return a;
+    u64 r=(vnext+0x1FFFFF)&~0x1FFFFFUL; vnext=r+((b+PAGE-1)&~(PAGE-1)); return r; }
+  case SYS_munmap: release(a,b); return 0;
+  case SYS_madvise: if (c==4) release(a,b); return 0;
+  case SYS_brk: return 0;                       /* musl falls back to mmap */
+  case SYS_arch_prctl: if (a==0x1002) { wrmsr(0xC0000100,b); return 0; } return -22;
+  case SYS_clock_gettime: ((u64*)b)[0]=ticks/100; ((u64*)b)[1]=(ticks%100)*10000000; return 0;
+  case SYS_prlimit64: if (d) { ((u64*)d)[0]=8<<20; ((u64*)d)[1]=8<<20; } return 0;
+  case SYS_rt_sigaction: if (c) for(int i=0;i<4;i++) ((u64*)c)[i]=0; return 0;
+  case SYS_mprotect: case SYS_rt_sigprocmask: case SYS_sigaltstack: return 0;
+  case SYS_set_tid_address: case SYS_gettid: case SYS_getpid: return 1;
+  case SYS_ioctl: if (b==0x5413 && (a==1||a==2)) { uint16_t *w=(void*)c; w[0]=25; w[1]=80; w[2]=w[3]=0; return 0; } return -25; /* stdout is a tty */
+  case SYS_fstat: case SYS_read: case SYS_fcntl: case SYS_pipe: return -9;
+  case SYS_exit: case SYS_exit_group: say("\n[ruby exited]\n"); halt();
+  }
+  say("[syscall? "); hex(nr); say("]\n"); return -38;
+}
+
+void kmain(u32 *mbi){
+  out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
+  next_frame=((u64)_end+PAGE-1)&~(PAGE-1); top_frame=0x100000+(u64)mbi[2]*1024; if (top_frame>1UL<<30) top_frame=1UL<<30;
+  top_frame&=~(PAGE-1);
+  u64 t=(u64)&tss; tss.ist[0]=(u64)(ist1+sizeof ist1); tss.ist[1]=(u64)(ist2+sizeof ist2); tss.iomap=sizeof tss;
+  gdt[3]=(sizeof tss-1)|((t&0xFFFFFF)<<16)|(0x89UL<<40)|((t>>24&0xFF)<<56); gdt[4]=t>>32;
+  __asm__ volatile("ltr %w0"::"r"(0x18));
+  gate(6,on_ud,1); gate(13,on_gp,1); gate(14,on_fault,1); gate(32,on_timer,2); gate(33,on_key,2);
+  struct { uint16_t n; u64 p; } __attribute__((packed)) idtr={sizeof idt-1,(u64)idt};
+  __asm__ volatile("lidt %0"::"m"(idtr));
+  wrmsr(0xC0000081,(0x08UL<<32)); wrmsr(0xC0000082,(u64)syscall_entry); wrmsr(0xC0000084,0x700);
+  /* what execve would have put on the stack */
+  static struct { u32 type,flags; u64 off,va,pa,fsz,msz,al; } ph; static u8 rnd[16]="rubyos-not-rand";
+  ph.type=7; ph.va=(u64)__tdata_start; ph.fsz=__tdata_end-__tdata_start; ph.msz=__tbss_end-__tdata_start; ph.al=64;
+  extern char main_stack_top[]; u64 top=(u64)main_stack_top; __asm__("":"+r"(top));
+  u64 *s=(u64*)top-24; int i=0;
+  s[i++]=1; s[i++]=(u64)"rubyos"; s[i++]=0; s[i++]=0;
+  s[i++]=3; s[i++]=(u64)&ph; s[i++]=4; s[i++]=56; s[i++]=5; s[i++]=1; s[i++]=6; s[i++]=PAGE; s[i++]=25; s[i++]=(u64)rnd; s[i++]=0; s[i++]=0;
+  enter_user(s);
+}
+
+/* ---- the hardware, as seen by Ruby through ffi_func ---- */
+void hw_outb(long p,long v){ out8(p,v); }
+long hw_inb(long p){ return in8(p); }
+void hw_outl(long p,long v){ __asm__ volatile("outl %0,%w1"::"a"((u32)v),"Nd"((uint16_t)p)); }
+long hw_inl(long p){ u32 v; __asm__ volatile("inl %w1,%0":"=a"(v):"Nd"((uint16_t)p)); return v; }
+void hw_poke16(long a,long v){ *(volatile uint16_t*)a=v; }
+long hw_peek16(long a){ return *(volatile uint16_t*)a; }
+void hw_sti(void){ __asm__ volatile("sti"); }
+void hw_hlt(void){ __asm__ volatile("hlt"); }
+long hw_ticks(void){ return ticks; }
+long hw_key(void){ return kr==kw ? -1 : keys[kr++]; }
+long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }
