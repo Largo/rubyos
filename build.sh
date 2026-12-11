@@ -1,25 +1,47 @@
 #!/bin/sh
-# Builds build/rubyos.elf (multiboot 1). Needs musl-tools and a built Spinel tree:
-#   SPINEL=/path/to/spinel ./build.sh     (default: ../spinel)
+# Builds build/rubyos.elf (multiboot 1). Needs musl-tools, and setup.sh run once.
 set -e
 cd "$(dirname "$0")"
-SP=$(cd "${SPINEL:-../spinel}" && pwd)
+SP=$(cd "${SPINEL:-vendor/spinel}" && pwd)
+FX=$SP/fluxpinel
 CC=x86_64-linux-musl-gcc
-OPT="-O2 -fno-pie -ffunction-sections -fdata-sections -ffp-contract=off -DSP_INT_OVERFLOW_MODE_RAISE -w"
+OPT="-O2 -fno-pie -ffunction-sections -fdata-sections -ffp-contract=off -w"
 INC="-I$SP/lib -I$SP/lib/regexp -I$SP/lib/regexp/shim"
-mkdir -p build/rt
-if [ ! -f build/rt.a ]; then # Spinel's runtime, unmodified, against musl
+B=$PWD/build
+mkdir -p "$B/rt" "$B/prism"
+
+# Spinel's runtime and prism, unmodified, against musl
+if [ ! -f "$B/rt.a" ]; then
   for o in $(ar t "$SP/lib/libspinel_rt.a"); do
     b=${o%.o}; f=$SP/lib/$b.c; [ -f "$f" ] || f=$SP/lib/regexp/$b.c
-    $CC $OPT $INC -c "$f" -o build/rt/$o
+    $CC $OPT $INC -c "$f" -o "$B/rt/$o"
   done
-  ar rcs build/rt.a build/rt/*.o
+  for f in "$SP"/vendor/prism/src/*.c "$SP"/vendor/prism/src/util/*.c; do
+    $CC $OPT -I"$SP/vendor/prism/include" -I"$SP/vendor/prism/src" -c "$f" -o "$B/prism/$(basename "$f" .c).o"
+  done
+  ar rcs "$B/rt.a" "$B"/rt/*.o "$B"/prism/*.o
 fi
-"$SP/spinel" os.rb -S > build/os.c
-$CC $OPT $INC -c build/os.c -o build/os.o
-$CC -O2 -fno-pie -fno-stack-protector -fcf-protection=none -mgeneral-regs-only -fno-tree-loop-distribute-patterns -c kernel.c -o build/kernel.o
-$CC -c boot.S -o build/boot.o
+
+# os.rb as a library with one entry, then the same steps as Fluxpinel's `make host`
+"$SP/spinel" os.rb -c -o "$B/kernel_rb.c" --force --int-overflow promote \
+  --ext-init fx_kernel_init --ext-entry RubyOS.main --ext-class all
+sed '/^#include "spinel_rt.h"/q' "$B/kernel_rb.c" | grep '^#define' > "$B/kernel_defines.h" || true
+ruby "$FX/tools/entry_gen.rb" RubyOS.main "$B/kernel_rb.h" > "$B/entries.c"
+ruby "$FX/tools/ivar_gen.rb" "$B/kernel_rb.c" > "$B/ivars.c"
+grep -q sp_user_coerce_hook_lib "$SP/lib/spinel_rt.h" && HOOK=-DFX_HOOK_LIB
+grep -q sp_ext_send_kw "$SP/src/codegen.c" && KW=-DFX_EXT_KW
+eval $CC $OPT -std=gnu11 -DSP_ONE_STRING -DSP_INT_OVERFLOW_MODE_PROMOTE -DFX_FFI=0 "'-D_IOC_SIZE(n)=(((n)>>16)&0x3fff)'" $HOOK $KW \
+  -DFX_EMBED "'-DFX_PACKAGES_DIR=\"/@fluxpinel/packages\"'" "'-DFX_BUILTINS_DIR=\"/@fluxpinel/builtins\"'" \
+  "'-DFX_LIB_DIR=\"/@fluxpinel/lib\"'" "'-DFX_VERSION=\"$(cat "$FX/VERSION")\"'" "'-DFX_SPINEL_REV=\"rubyos\"'" \
+  "$(ruby "$FX/tools/engine_flags.rb" "$SP")" \
+  -DFX_KERNEL=fx_kernel_init "'-DFX_KERNEL_MAIN=\"RubyOS.main\"'" \
+  -I"$B" -I"$FX/src" -I"$FX/build" $INC -I"$SP/vendor/prism/include" \
+  -include "$FX/src/kernel_prelude.h" -include "$B/kernel_rb.c" -include "$B/entries.c" -include "$B/ivars.c" \
+  "$(cat "$FX/build/off.flags")" -c "$FX/src/main.c" -o "$B/ruby.o"
+
+$CC -O2 -fno-pie -fno-stack-protector -fcf-protection=none -mgeneral-regs-only -fno-tree-loop-distribute-patterns -c kernel.c -o "$B/kernel.o"
+$CC -c boot.S -o "$B/boot.o"
 $CC -static -no-pie -Wl,-T,kernel.ld -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
-  build/boot.o build/kernel.o build/os.o build/rt.a -lm -o build/rubyos64.elf
-objcopy -O elf32-i386 build/rubyos64.elf build/rubyos.elf # QEMU's -kernel wants a 32-bit container
-ls -l build/rubyos.elf
+  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
+objcopy -O elf32-i386 "$B/rubyos64.elf" "$B/rubyos.elf" # QEMU's -kernel wants a 32-bit container
+ls -l "$B/rubyos.elf"

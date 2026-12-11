@@ -1,0 +1,52 @@
+diff --git a/fluxpinel/src/fiber.c b/fluxpinel/src/fiber.c
+index c7249b43..a81b6e7b 100644
+--- a/fluxpinel/src/fiber.c
++++ b/fluxpinel/src/fiber.c
+@@ -297,7 +297,9 @@ static int fx_fiber_class(FxClass *k, const char *name, int argc, sp_RbVal *argv
+          workers of the kernel. */
+       setenv("SPINEL_WORKERS", "1", 1);
+       /* SIGINT and SIGTERM with no trap go on to the main thread (walk.c) */
++#ifdef SP_THREADS
+       fx_sig_defaults_threaded();
++#endif
+ #endif
+       *out = sp_box_obj(sp_Thread_spawn_fiber(f, sp_box_nil()), SP_BUILTIN_THREAD);
+       return 1;
+diff --git a/fluxpinel/src/fx_tu.c b/fluxpinel/src/fx_tu.c
+index 93f5c850..1616ee23 100644
+--- a/fluxpinel/src/fx_tu.c
++++ b/fluxpinel/src/fx_tu.c
+@@ -324,6 +324,7 @@ static void fx_safepoint(void) {
+    worker and on another with more; a pass alone came back before the woken
+    waiter ran, and the holder took the lock again ahead of it. The holder
+    takes it back after the waiter's own quantum. */
++#ifdef SP_THREADS
+ static void fx_lock_slice(void) {
+   double now = fx_mono_now();
+   if (now - fx_lock_slice_at < FX_LOCK_SLICE_SEC) return;
+@@ -331,9 +332,12 @@ static void fx_lock_slice(void) {
+   int w = SP_ATOMIC_LOAD(&fx_lock_waiters, __ATOMIC_RELAXED);
+   FX_UNLOCKED(for (int i = 0; i < 20 && SP_ATOMIC_LOAD(&fx_lock_waiters, __ATOMIC_RELAXED) >= w; i++) sp_sleep(0.0001));
+ }
++#endif
+ static void fx_poll(void) {
+   if (SP_UNLIKELY(SP_SAFEPOINT_POLL())) fx_safepoint();
++#ifdef SP_THREADS
+   if (SP_UNLIKELY(SP_ATOMIC_LOAD(&fx_lock_waiters, __ATOMIC_RELAXED))) fx_lock_slice();
++#endif
+   if (SP_UNLIKELY(SP_ATOMIC_LOAD(&sp_fin_pending_flag, __ATOMIC_RELAXED))) FX_UNLOCKED(sp_fin_run_pending());
+   /* a signal that came outside a wait of the runtime: the Proc of its trap
+      runs here, and SIGINT or SIGTERM with no trap raises here (main.c) */
+diff --git a/fluxpinel/src/walk.c b/fluxpinel/src/walk.c
+index 57d031a6..6e244d66 100644
+--- a/fluxpinel/src/walk.c
++++ b/fluxpinel/src/walk.c
+@@ -1585,7 +1585,7 @@ static sp_int fx_trap_fn(void *cap, sp_int argc, sp_int *args) {
+   return 0;
+ }
+ 
+-#ifndef FX_KERNEL
++#if !defined(FX_KERNEL) && defined(SP_THREADS)
+ /* SIGINT and SIGTERM with no trap, in a program with a thread. The default
+    handler of the runtime (main.c) raises in the OS thread that gets the
+    signal, or records it for the next poll. With a second thread the main

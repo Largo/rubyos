@@ -1,4 +1,5 @@
 build/
+vendor/
 *.log
 *.ppm
 *.qemu

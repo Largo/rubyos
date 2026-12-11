@@ -2,6 +2,8 @@
    allocate memory (paging, faults, the ~20 syscalls musl makes). */
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/syscall.h>
 typedef uint64_t u64; typedef uint32_t u32; typedef uint8_t u8;
 #define PAGE 4096UL
@@ -27,27 +29,52 @@ static u64 frame(void){
   u64 *p=(u64*)f; for (int i=0;i<512;i++) p[i]=0;
   return f;
 }
-static u64 *pte(u64 va, int make){
+/* the entry for va at the level of shift: 12 = its page, 21 = its page table */
+static u64 *entry(u64 va, int shift, int make){
   u64 *t = pml4;
-  for (int s=39; s>12; s-=9){
+  for (int s=39; s>shift; s-=9){
     u64 *e=&t[(va>>s)&511];
     if (!(*e&1)) { if(!make) return 0; *e = frame()|3; }
     t=(u64*)(*e & ~0xFFFUL);
   }
-  return &t[(va>>12)&511];
+  return &t[(va>>shift)&511];
 }
+static u64 *pte(u64 va, int make){ return entry(va,12,make); }
+static void unframe(u64 f){ *(u64*)f=free_list; free_list=f; used_frames--; }
+#define GUARD 0x200UL   /* a page table entry: not present, PROT_NONE */
 static void release(u64 va, u64 len){
   for (u64 a=va,e=va+len; a<e; ){
-    u64 *p=pte(a,0);
-    if (!p) { a=(a|0x1FFFFF)+1; continue; }
-    if (*p&1){ u64 f=*p&~0xFFFUL; *p=0; __asm__ volatile("invlpg (%0)"::"r"(a)); *(u64*)f=free_list; free_list=f; used_frames--; }
-    a+=PAGE;
+    u64 next=(a|0x1FFFFF)+1, *pd=entry(a,21,0);
+    if (!pd || !(*pd&1)) { a=next; continue; }
+    u64 *t=(u64*)(*pd&~0xFFFUL), first=a; int used=0;
+    for (; a<e && a<next; a+=PAGE){
+      u64 *p=&t[(a>>12)&511], old=*p; *p=0;
+      if (old&1){ __asm__ volatile("invlpg (%0)"::"r"(a)); unframe(old&~0xFFFUL); }
+    }
+    for (int i=0;i<512;i++) used|=t[i]!=0;
+    if (!used) { *pd=0; __asm__ volatile("invlpg (%0)"::"r"(first)); unframe((u64)t); }
   }
 }
+static void protect(u64 va, u64 len, int prot){
+  if (va<VBASE) return;
+  if (!prot) release(va,len);
+  for (u64 a=va; a<va+len; a+=PAGE){ u64 *p=pte(a,!prot); if (!p) continue; if (!prot) *p=GUARD; else if (*p==GUARD) *p=0; }
+}
+
+/* SIGSEGV for a guard page: the runtime's handler raises SystemStackError */
+static void (*segv_handler)(int, void *, void *); static u64 alt_sp, fault_va;
+static void say(const char*), halt(void);
+static void deliver_segv(void){
+  static u64 info[16], uctx[128]; info[0]=11; info[2]=fault_va;   /* si_signo, si_addr */
+  segv_handler(11, info, uctx);
+  say("\nPANIC: SIGSEGV handler returned\n"); halt();
+}
 struct iframe { u64 ip, cs, fl, sp, ss; };
-__attribute__((interrupt)) static void on_fault(struct iframe *f, u64 err){
+__attribute__((interrupt)) static void on_fault(volatile struct iframe *f, u64 err){
   u64 va; __asm__ volatile("mov %%cr2,%0":"=r"(va));
-  if (!(err&1) && va>=VBASE && va<vnext){ faults++; *pte(va,1)=frame()|3; return; }
+  if (!(err&1) && va>=VBASE && va<vnext){ faults++; u64 *p=pte(va,1);
+    if (*p!=GUARD) { *p=frame()|3; return; }
+    if (segv_handler && alt_sp) { fault_va=va; f->ip=(u64)deliver_segv; f->sp=alt_sp-8; return; } }
   say("\nPANIC: page fault at "); hex(va); say(" rip "); hex(f->ip); say("\n"); halt();
 }
 __attribute__((interrupt)) static void on_gp(struct iframe *f, u64 err){ say("\nPANIC: #GP rip "); hex(f->ip); say("\n"); halt(); }
@@ -63,25 +90,36 @@ static void gate(int n, void *h, int ist){ u64 a=(u64)h; idt[n].lo=a; idt[n].sel
 static struct { u32 r0; u64 rsp[3], r1, ist[7], r2; uint16_t r3, iomap; } __attribute__((packed)) tss;
 static u8 ist1[16384] __attribute__((aligned(16))), ist2[16384] __attribute__((aligned(16)));
 
+/* stdout is a byte queue: Ruby's Screen draws it (hw_stdout). stderr is serial. */
+static char out[1<<18]; static u64 outr, outw;
+static void put(int fd, char c){ if (fd==2) serial(c); else if (fd==1 && outw-outr<sizeof out) out[outw++%sizeof out]=c; }
 struct iov { const char *p; size_t n; };
 long syscall_c(long a, long b, long c, long d, long e, long f, long nr){
   switch (nr) {
-  case SYS_write: for(long i=0;i<c;i++) serial(((char*)b)[i]); return c;
-  case SYS_writev: { long t=0; struct iov*v=(void*)b; for(long i=0;i<c;i++){ for(size_t j=0;j<v[i].n;j++) serial(v[i].p[j]); t+=v[i].n; } return t; }
+  case SYS_write: for(long i=0;i<c;i++) put(a,((char*)b)[i]); return c;
+  case SYS_writev: { long t=0; struct iov*v=(void*)b; for(long i=0;i<c;i++){ for(size_t j=0;j<v[i].n;j++) put(a,v[i].p[j]); t+=v[i].n; } return t; }
   case SYS_mmap: { if ((int)e>=0) return -19; if (d&0x10) return a;
-    u64 r=(vnext+0x1FFFFF)&~0x1FFFFFUL; vnext=r+((b+PAGE-1)&~(PAGE-1)); return r; }
+    u64 r=vnext; vnext=r+((b+PAGE-1)&~(PAGE-1)); return r; }
   case SYS_munmap: release(a,b); return 0;
   case SYS_madvise: if (c==4) release(a,b); return 0;
   case SYS_brk: return 0;                       /* musl falls back to mmap */
   case SYS_arch_prctl: if (a==0x1002) { wrmsr(0xC0000100,b); return 0; } return -22;
   case SYS_clock_gettime: ((u64*)b)[0]=ticks/100; ((u64*)b)[1]=(ticks%100)*10000000; return 0;
   case SYS_prlimit64: if (d) { ((u64*)d)[0]=8<<20; ((u64*)d)[1]=8<<20; } return 0;
-  case SYS_rt_sigaction: if (c) for(int i=0;i<4;i++) ((u64*)c)[i]=0; return 0;
-  case SYS_mprotect: case SYS_rt_sigprocmask: case SYS_sigaltstack: return 0;
+  case SYS_rt_sigaction: if (b && a==11) segv_handler=*(void**)b>(void*)1 ? *(void**)b : 0; if (c) for(int i=0;i<4;i++) ((u64*)c)[i]=0; return 0;
+  case SYS_mprotect: protect(a,b,c); return 0;
+  case SYS_sigaltstack: if (a) alt_sp=(((u64*)a)[0]+((u64*)a)[2])&~15UL; return 0;
+  case SYS_mremap: return -12;                  /* musl copies instead */
+  case SYS_rt_sigprocmask: return 0;
   case SYS_set_tid_address: case SYS_gettid: case SYS_getpid: return 1;
   case SYS_ioctl: if (b==0x5413 && (a==1||a==2)) { uint16_t *w=(void*)c; w[0]=25; w[1]=80; w[2]=w[3]=0; return 0; } return -25; /* stdout is a tty */
-  case SYS_fstat: case SYS_read: case SYS_fcntl: case SYS_pipe: return -9;
-  case SYS_exit: case SYS_exit_group: say("\n[ruby exited]\n"); halt();
+  case SYS_open: case SYS_openat: { const char *p=(char*)(nr==SYS_open?a:b); return strcmp(p,"/dev/null")?-2:3; }
+  case SYS_stat: case SYS_lstat: case SYS_newfstatat: case SYS_access: case SYS_readlink: return -2;  /* no files here */
+  case SYS_getcwd: if (b<2) return -34; ((char*)a)[0]='/'; ((char*)a)[1]=0; return 2;
+  case SYS_read: case SYS_readv: case SYS_close: return 0;
+  case SYS_fstat: case SYS_fcntl: case SYS_pipe: return -9;
+  case SYS_getuid: case SYS_geteuid: case SYS_getgid: case SYS_getegid: return 0;
+  case SYS_exit: case SYS_exit_group: while(outr<outw) serial(out[outr++%sizeof out]); say("\n[ruby exited]\n"); halt();
   }
   say("[syscall? "); hex(nr); say("]\n"); return -38;
 }
@@ -118,4 +156,5 @@ void hw_sti(void){ __asm__ volatile("sti"); }
 void hw_hlt(void){ __asm__ volatile("hlt"); }
 long hw_ticks(void){ return ticks; }
 long hw_key(void){ return kr==kw ? -1 : keys[kr++]; }
+long hw_stdout(void){ if (outr==outw) fflush(0); return outr==outw ? -1 : (u8)out[outr++%sizeof out]; }
 long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }

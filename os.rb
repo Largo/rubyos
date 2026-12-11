@@ -1,4 +1,8 @@
 # RubyOS: drivers, scheduler, file system and shell in Ruby, compiled by Spinel.
+# The shell's irb command is Fluxpinel, an interpreter in the same image and on
+# the same heap, so a line typed there works on the running kernel's objects.
+require_relative "fluxpinel"
+
 module HW
   ffi_func :hw_outb,   [:long, :long], :void
   ffi_func :hw_inb,    [:long], :long
@@ -11,6 +15,26 @@ module HW
   ffi_func :hw_ticks,  [], :long
   ffi_func :hw_key,    [], :long
   ffi_func :hw_stat,   [:long], :long
+  ffi_func :hw_stdout, [], :long
+end
+
+# The hardware for irb, which can call compiled methods but not C functions
+module Port
+  def self.inb(port) = HW.hw_inb(port)
+  def self.outb(port, value) = HW.hw_outb(port, value)
+  def self.peek16(address) = HW.hw_peek16(address)
+  def self.poke16(address, value) = HW.hw_poke16(address, value)
+  def self.ticks = HW.hw_ticks
+end
+
+# COM1, for the kernel's log
+module Serial
+  def self.log(text)
+    (text + "\n").each_byte do |b|
+      nil while HW.hw_inb(0x3FD) & 0x20 == 0
+      HW.hw_outb(0x3F8, b)
+    end
+  end
 end
 
 # VGA text mode: 80x25 cells of (attribute << 8 | char) at 0xB8000
@@ -45,6 +69,17 @@ class Screen
 
   def print(text)
     text.each_byte { |b| put(b) }
+    cursor
+  end
+
+  # what puts and print wrote: the C side only collects the bytes
+  def drain_stdout
+    b = HW.hw_stdout
+    return if b < 0
+    while b >= 0
+      put(b)
+      b = HW.hw_stdout
+    end
     cursor
   end
 
@@ -159,6 +194,25 @@ class Task
   def alive? = @fiber.alive?
 end
 
+# Files in memory. A class of its own: irb shares the kernel's objects, but
+# gets a copy of a plain Hash.
+class FileStore
+  def initialize
+    @files = { "motd" => "Welcome to RubyOS.\nEverything on this screen is drawn by Ruby.",
+               "todo" => "write a disk driver" }
+  end
+
+  def [](name) = @files[name]
+  def read(name) = @files.fetch(name)
+  def names = @files.keys.sort
+
+  def []=(name, text)
+    @files[name] = text
+  end
+
+  def delete(name) = @files.delete(name)
+end
+
 class Scheduler
   attr_reader :tasks
 
@@ -169,6 +223,13 @@ class Scheduler
 
   def spawn(name, &body)
     @tasks << Task.new(@next_pid, name, Fiber.new { body.call })
+    @next_pid += 1
+    @next_pid - 1
+  end
+
+  # a Fiber made by irb
+  def adopt(name, fiber)
+    @tasks << Task.new(@next_pid, name, fiber)
     @next_pid += 1
     @next_pid - 1
   end
@@ -185,23 +246,80 @@ class Scheduler
 end
 
 class Shell
+  # Interpreted: irb's helpers. A task is a Fiber, as in the kernel.
+  IRB_PRELUDE = <<~'RUBY'
+    def screen = RubyOS.screen
+    def files = RubyOS.files
+    def ps = RubyOS.sched.tasks.each { |t| puts "#{t.pid}  #{t.name}  #{t.runs} runs" }.size
+    def kill(pid) = (RubyOS.sched.kill(pid); nil)
+
+    def spawn(name = "irb task", &block)
+      RubyOS.sched.adopt(name, Fiber.new do
+        block.call
+      rescue Exception => e
+        puts "[#{name}] #{e.class}: #{e.message}"
+      end)
+    end
+
+    # let the other tasks run for a while (inside spawn)
+    def pause(seconds)
+      till = Port.ticks + (seconds * 100).to_i
+      Fiber.yield while Port.ticks < till
+    end
+  RUBY
+
   def initialize(screen, scheduler, files)
     @screen = screen
     @sched = scheduler
     @files = files
+    @irb = false
+    @session = nil
   end
 
   def prompt
+    return if @irb
     @screen.color = 0x0C
     @screen.print("ruby> ")
     @screen.color = 0x07
   end
 
+  def start_irb
+    unless @session
+      Fluxpinel.eval(IRB_PRELUDE)
+      @session = Fluxpinel.session
+    end
+    @irb = true
+    @screen.puts "Fluxpinel. Try: files, screen, ps, spawn, Port. To leave: exit"
+    irb_reply("fx> ")
+  end
+
+  def feed_irb(line)
+    reply = Fluxpinel.feed(@session, line)
+    @screen.drain_stdout
+    if reply
+      irb_reply(reply)
+    else
+      @irb = false
+      @session = nil
+    end
+  end
+
+  # "=> value\nfx> ": the answer, then the next prompt in red
+  def irb_reply(reply)
+    at = reply.rindex("\n")
+    @screen.print(reply[0, at + 1]) if at
+    @screen.color = 0x0C
+    @screen.print(at ? reply[at + 1, reply.size] : reply)
+    @screen.color = 0x07
+  end
+
   def run(line)
+    return feed_irb(line) if @irb
     cmd, *args = line.split(" ")
     case cmd
     when nil then return
-    when "help" then @screen.puts "help ps kill spawn mem lspci date ls cat write grep fib churn raise clear reboot"
+    when "help" then @screen.puts "help irb ps kill spawn mem lspci date ls cat write grep fib churn raise clear reboot"
+    when "irb" then start_irb
     when "ps" then @sched.tasks.each { |t| @screen.puts format("%3d  %-10s %6d runs", t.pid, t.name, t.runs) }
     when "kill" then @sched.kill(args[0].to_i)
     when "spawn" then spawn_primes
@@ -210,12 +328,12 @@ class Shell
                           HW.hw_stat(0) >> 20, HW.hw_stat(1) >> 10, HW.hw_stat(2), GC.count)
     when "lspci" then PCI.scan.each { |l| @screen.puts l }
     when "date" then @screen.puts Clock.now
-    when "ls" then @files.sort.each { |name, body| @screen.puts format("%6d  %s", body.bytesize, name) }
-    when "cat" then @screen.puts @files.fetch(args[0].to_s)
+    when "ls" then @files.names.each { |name| @screen.puts format("%6d  %s", @files.read(name).bytesize, name) }
+    when "cat" then @screen.puts @files.read(args[0].to_s)
     when "write" then @files[args[0].to_s] = args.drop(1).join(" ")
     when "grep"
       re = Regexp.new(args[0].to_s)
-      @files.each { |name, body| body.each_line { |l| @screen.puts "#{name}: #{l.chomp}" if re.match?(l) } }
+      @files.names.each { |name| @files.read(name).each_line { |l| @screen.puts "#{name}: #{l.chomp}" if re.match?(l) } }
     when "fib" then @screen.puts fib(args[0].to_i).to_s
     when "churn" # allocate far more than the RAM we have; only a working GC survives
       total = 0
@@ -250,55 +368,65 @@ class Shell
   end
 end
 
-# --- boot: remap the PIC to vectors 32+, unmask timer + keyboard, 100 Hz PIT
-[[0x20, 0x11], [0xA0, 0x11], [0x21, 32], [0xA1, 40], [0x21, 4], [0xA1, 2],
- [0x21, 1], [0xA1, 1], [0x21, 0xFC], [0xA1, 0xFF]].each { |port, v| HW.hw_outb(port, v) }
-divisor = 1_193_182 / 100
-HW.hw_outb(0x43, 0x36)
-HW.hw_outb(0x40, divisor & 0xFF)
-HW.hw_outb(0x40, divisor >> 8)
-HW.hw_sti
+module RubyOS
+  def self.screen = @screen
+  def self.sched = @sched
+  def self.files = @files
 
-puts "RubyOS: kernel up" # Kernel#puts goes to the serial port
-screen = Screen.new
-keyboard = Keyboard.new
-sched = Scheduler.new
-files = { "motd" => "Welcome to RubyOS.\nEverything on this screen is drawn by Ruby.", "todo" => "write a disk driver" }
-shell = Shell.new(screen, sched, files)
+  # Fluxpinel starts first and then calls this: the kernel's entry
+  def self.main(args)
+    # remap the PIC to vectors 32+, unmask timer and keyboard, 100 Hz PIT
+    [[0x20, 0x11], [0xA0, 0x11], [0x21, 32], [0xA1, 40], [0x21, 4], [0xA1, 2],
+     [0x21, 1], [0xA1, 1], [0x21, 0xFC], [0xA1, 0xFF]].each { |port, v| HW.hw_outb(port, v) }
+    divisor = 1_193_182 / 100
+    HW.hw_outb(0x43, 0x36)
+    HW.hw_outb(0x40, divisor & 0xFF)
+    HW.hw_outb(0x40, divisor >> 8)
+    HW.hw_sti
 
-sched.spawn("clock") do
-  loop do
-    up = HW.hw_ticks / 100
-    screen.status(" RubyOS   #{Clock.now}   up #{up}s   #{sched.tasks.size} tasks")
-    Fiber.yield
+    Serial.log "RubyOS: kernel up"
+    @screen = Screen.new
+    @sched = Scheduler.new
+    @files = FileStore.new
+    @sched.spawn("clock") { clock_task }
+    @sched.spawn("shell") { shell_task }
+    @sched.run
   end
-end
 
-sched.spawn("shell") do
-  screen.puts files["motd"]
-  screen.puts "Type help."
-  shell.prompt
-  line = +""
-  loop do
-    while (b = keyboard.read) != 0
-      if b == 10
-        screen.puts
-        puts "shell: #{line}"
-        shell.run(line)
-        line = +""
-        shell.prompt
-      elsif b == 8
-        unless line.empty?
-          line.chop!
-          screen.print("\b")
-        end
-      elsif b >= 32
-        line << b.chr
-        screen.print(b.chr)
-      end
+  def self.clock_task
+    loop do
+      @screen.status(" RubyOS   #{Clock.now}   up #{HW.hw_ticks / 100}s   #{@sched.tasks.size} tasks")
+      @screen.drain_stdout
+      Fiber.yield
     end
-    Fiber.yield
+  end
+
+  def self.shell_task
+    shell = Shell.new(@screen, @sched, @files)
+    keyboard = Keyboard.new
+    @screen.puts @files.read("motd")
+    @screen.puts "Type help, or irb for a live Ruby prompt."
+    shell.prompt
+    line = +""
+    loop do
+      while (b = keyboard.read) != 0
+        if b == 10
+          @screen.puts
+          Serial.log "shell: #{line}"
+          shell.run(line)
+          line = +""
+          shell.prompt
+        elsif b == 8
+          unless line.empty?
+            line.chop!
+            @screen.print("\b")
+          end
+        elsif b >= 32
+          line << b.chr
+          @screen.print(b.chr)
+        end
+      end
+      Fiber.yield
+    end
   end
 end
-
-sched.run
