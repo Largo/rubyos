@@ -36,6 +36,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | Race | One Ruby file, run twice side by side: compiled into the kernel by Spinel, and the same text interpreted by Fluxpinel, with the time of each and how many times faster the compiled code was ([The race](#the-race)) |
 | Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
 | About | The version, what is Ruby and what is not, memory, credits |
+| X-ray | What Spinel made of the running kernel: for every method the signature it inferred, the size of the machine code, the Ruby and the C it emitted ([docs/XRAY.md](docs/XRAY.md)) |
 
 Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
 every text field share one clipboard.
@@ -166,6 +167,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
+| `lib/xray_data.rb`, `lib/xray_pack.rb`, `tools/xray*` | What the build knows about the compiled kernel, for the X-ray app ([docs/XRAY.md](docs/XRAY.md)) |
 | `apps/` | The apps |
 | `apps/` | The apps; `apps/race/` has the scenes of Race, which are also handed to the interpreter as text |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
@@ -388,6 +390,9 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
 - In the browser's WebAssembly port, interpreted Ruby can nest about 600 calls deep before SystemStackError,
   and compiled code that recurses without end stops the kernel: reload the page.
+- X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
+  before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
+  to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
 - It has only been run in QEMU and in the browser, not on a real machine.
 
 ## License

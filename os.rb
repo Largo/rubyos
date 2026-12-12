@@ -33,6 +33,7 @@ require_relative 'lib/wm'
 require_relative 'lib/wm_personal'
 require_relative 'lib/wallpapers'
 require_relative 'lib/preferences'
+require_relative 'lib/xray_data'
 require_relative 'apps/registry'
 
 module RubyOS

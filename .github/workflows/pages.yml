@@ -29,6 +29,7 @@ jobs:
       - run: ruby test/rubyfs_test.rb
       - run: ruby test/race_test.rb
       - run: ruby tools/race_sources.rb --check
+      - run: ruby test/xray_test.rb
 
   build:
     runs-on: ubuntu-24.04
