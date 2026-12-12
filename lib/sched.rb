@@ -3,26 +3,59 @@
 # A process is a Fiber; Fiber.yield is the context switch.
 class Task
   # busy_ticks: the 10 ms timer ticks that went by inside the task's steps
-  attr_reader :pid, :name, :runs, :interpreted, :busy_ticks
+  # sink: the app that gets what the task prints (nil: RubyOS.stdout_sink)
+  attr_reader :pid, :name, :runs, :interpreted, :busy_ticks, :sink
+  # stop_asked: the timer's next alarm raises Interrupt in the task (Scheduler#stop)
+  # alarms: the timer's alarms since the task got the CPU
+  attr_accessor :stop_asked, :alarms
 
-  # interpreted: the Fiber was made by Fluxpinel (irb's spawn), so Ctrl+C can stop it
-  def initialize(pid, name, fiber, interpreted)
+  # interpreted: the task runs Ruby in Fluxpinel (a program, an irb line, irb's
+  # spawn). The timer can take the CPU from it and Ctrl+C can stop it.
+  def initialize(pid, name, fiber, interpreted, sink)
     @pid = pid
     @name = name
     @fiber = fiber
     @interpreted = interpreted
+    @sink = sink
+    @stop_asked = false
+    @alarms = 0
     @runs = 0
     @busy_ticks = 0
   end
 
   def step
     @runs += 1
+    @alarms = 0
     started = HW.hw_ticks
     @fiber.resume
     @busy_ticks += HW.hw_ticks - started
   end
 
   def alive? = @fiber.alive?
+
+  # false inside a Fiber or an Enumerator the task's program made itself
+  def on_own_fiber? = Fiber.current.equal?(@fiber)
+end
+
+# What a trap's block needs from Spinel's runtime to give the CPU away: the
+# runtime keeps a signal to itself while its block runs, and nothing in Ruby
+# says "the block is not done, but go on without it".
+module TrapContext
+  ffi_func :sp_sched_trap_leave, [], :void
+  ffi_func :sp_sched_trap_enter, [], :void
+  ffi_func :sp_sig_unblock, %i[int int], :void
+  ffi_func :sp_sig_proc_left, [:int], :void
+
+  ALARM = 14 # SIGALRM
+
+  # The other tasks get their alarms, and are not "inside a trap", while this one waits.
+  def self.yield_fiber
+    TrapContext.sp_sched_trap_leave
+    TrapContext.sp_sig_unblock(ALARM, 0)
+    TrapContext.sp_sig_proc_left(ALARM)
+    Fiber.yield
+    TrapContext.sp_sched_trap_enter
+  end
 end
 
 # A message at the top of the screen, painted at once: while a program holds
@@ -43,12 +76,19 @@ module Banner
   end
 end
 
-# Scheduling is cooperative: a task runs until it calls Fiber.yield. Compiled
-# code that never does cannot be stopped. Interpreted code can: the interpreter
-# asks stop_requested? a few times a second (Fluxpinel::STOP_TRAP) and raises
-# Interrupt in the program when Ctrl+C was pressed.
+# Compiled tasks are cooperative: one runs until it calls Fiber.yield, and
+# compiled code that never does cannot be stopped. Interpreted tasks are
+# preempted: the timer's alarm reaches the interpreter between two steps of
+# the program (Fluxpinel::STOP_TRAP), and there the task either gets Interrupt
+# (stop, Ctrl+C) or yields its Fiber when its time slice is over (preempt).
+# So the switch happens where the interpreter is at rest, as if the program
+# had called Fiber.yield itself, and needs no saved registers.
 class Scheduler
   attr_reader :tasks
+
+  # A slice ends at the task's second alarm (10 to 20 ms). Not at the first:
+  # that one may have been waiting since before the task got the CPU.
+  ALARMS_PER_SLICE = 2
 
   # ticks an interpreted task may run before Ctrl+C means "stop it" and not "copy"
   PATIENCE = 50
@@ -65,19 +105,44 @@ class Scheduler
     @step_started = 0
     @program_started = 0
     @notice_shown = false
+    @current = nil # the task whose step runs
+    @preempted = false # a task lost the CPU in this round and wants it back
   end
 
   def spawn(name, &body)
-    add(name, Fiber.new { body.call }, false)
+    add(name, Fiber.new { body.call }, false, nil)
   end
 
-  # a Fiber made by interpreted code (irb's spawn)
-  def adopt(name, fiber) = add(name, fiber, true)
+  # A Fiber made by interpreted code (irb's spawn). It prints where the task
+  # that made it prints.
+  def adopt(name, fiber)
+    maker = @current
+    add(name, fiber, true, maker ? maker.sink : RubyOS.stdout_sink)
+  end
 
-  def add(name, fiber, interpreted)
-    @tasks << Task.new(@next_pid, name, fiber, interpreted)
+  # a Fiber that calls the interpreter (Program); sink gets what it prints
+  def run_interpreted(name, fiber, sink)
+    set_stop_trap
+    add(name, fiber, true, sink)
+  end
+
+  def add(name, fiber, interpreted, sink)
+    @tasks << Task.new(@next_pid, name, fiber, interpreted, sink)
     @next_pid += 1
     @next_pid - 1
+  end
+
+  def alive?(pid) = @tasks.any? { |t| t.pid == pid }
+
+  # Ctrl+C for an interpreted task: Interrupt is raised in it at the next alarm
+  def stop(pid)
+    @tasks.each { |t| t.stop_asked = true if t.pid == pid && t.interpreted }
+  end
+
+  # true inside an interpreted task: code there may wait with Fiber.yield
+  def in_interpreted_task?
+    task = @current
+    !task.nil? && task.interpreted && task.on_own_fiber?
   end
 
   # the desktop draws everything, the disk task saves the files, the net task runs the network: they stay
@@ -104,9 +169,17 @@ class Scheduler
     Fluxpinel.eval(Fluxpinel::STOP_TRAP)
   end
 
-  # Asked by the interpreter while it runs. Nobody polls the keyboard then, so
-  # this reads ahead for Ctrl+C; the other keys wait for the window manager.
+  # Asked by the interpreter at every alarm. A task that was asked to stop
+  # stops here. Otherwise, when a program holds the CPU all the same (a
+  # program an app runs inside its own step, or one inside a Fiber of its
+  # own making), nobody polls the keyboard: this reads ahead for Ctrl+C then,
+  # and the other keys wait for the window manager.
   def stop_requested?
+    task = @current
+    if task&.stop_asked
+      task.stop_asked = false
+      return true
+    end
     return false unless stoppable_now?
 
     show_busy_notice
@@ -132,8 +205,24 @@ class Scheduler
     RubyOS.wm.announce(BUSY_NOTICE)
   end
 
+  # Asked by the interpreter at every alarm, after stop_requested?: the end of
+  # the time slice of an interpreted task. The task waits in here until the
+  # scheduler's next round. Not inside a Fiber the program made: Fiber.yield
+  # there would hand a value to the program's own resume.
+  def preempt
+    task = @current
+    return if task.nil? || !task.interpreted
+
+    task.alarms += 1
+    return if task.alarms < ALARMS_PER_SLICE || !task.on_own_fiber?
+
+    @preempted = true
+    TrapContext.yield_fiber
+  end
+
   def run
     loop do
+      @preempted = false
       @tasks.dup.each do |t|
         step(t)
       # an Interrupt (Ctrl+C) is a SignalException, not a StandardError
@@ -142,16 +231,30 @@ class Scheduler
         kill(t.pid)
       end
       @tasks.select!(&:alive?)
-      HW.hw_hlt # sleep until the next interrupt
+      HW.hw_hlt unless @preempted # sleep until the next interrupt
     end
   end
 
   def step(task)
+    @current = task
     @stoppable_task = task.interpreted
     @step_started = HW.hw_ticks
     watch_from(@step_started) if task.interpreted
     task.step
   ensure
+    @current = nil
     @stoppable_task = false
+    deliver_output(task) if task.interpreted
+  end
+
+  # what the task printed in this step goes to its own sink
+  def deliver_output(task)
+    sink = task.sink
+    return if sink.nil?
+
+    shared_sink = RubyOS.stdout_sink
+    RubyOS.stdout_sink = sink
+    RubyOS.wm.drain_stdout
+    RubyOS.stdout_sink = shared_sink
   end
 end
