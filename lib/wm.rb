@@ -186,6 +186,9 @@ class WM
     damage(@w - 360, 0, 360, 200)
   end
 
+  # a message drawn at once, for when no frame will come for a while
+  def announce(text) = Banner.show(self, @back, @lfb, text)
+
   # ---- a frame: input, apps, then the screen ----
   def frame
     handle_keys

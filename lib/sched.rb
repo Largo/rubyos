@@ -21,6 +21,24 @@ class Task
   def alive? = @fiber.alive?
 end
 
+# A message at the top of the screen, painted at once: while a program holds
+# the CPU no frame is drawn. The window manager's next frame paints over it.
+module Banner
+  TOP = 16
+  HEIGHT = 40
+
+  def self.show(window_manager, back, framebuffer, text)
+    width = back.text_w(text) + 40
+    left = (back.w - width) / 2
+    back.noclip
+    back.rrect(left, TOP, width, HEIGHT, 10, 0xF0202232)
+    back.fill(left, TOP + 10, 3, 20, Theme::YELLOW)
+    back.text(left + 20, TOP + 12, text, Theme::TEXT, Gfx::UI)
+    Display.present(back, framebuffer, left, TOP, width, HEIGHT)
+    window_manager.damage(left, TOP, width, HEIGHT)
+  end
+end
+
 # Scheduling is cooperative: a task runs until it calls Fiber.yield. Compiled
 # code that never does cannot be stopped. Interpreted code can: the interpreter
 # asks stop_requested? a few times a second (Fluxpinel::STOP_TRAP) and raises
@@ -30,6 +48,9 @@ class Scheduler
 
   # ticks an interpreted task may run before Ctrl+C means "stop it" and not "copy"
   PATIENCE = 50
+  # ticks a program may hold the desktop before the screen says how to stop it
+  NOTICE_AFTER = 200
+  BUSY_NOTICE = 'A program is running. Ctrl+C stops it.'.freeze
 
   def initialize
     @tasks = []
@@ -38,6 +59,8 @@ class Scheduler
     @trap_set = false
     @stoppable_task = false
     @step_started = 0
+    @program_started = 0
+    @notice_shown = false
   end
 
   def spawn(name, &body)
@@ -58,6 +81,7 @@ class Scheduler
   # around a program the interpreter runs for an app (Fluxpinel.run)
   def enter_interpreter
     set_stop_trap
+    watch_from(HW.hw_ticks) if @interpreter_depth == 0
     @interpreter_depth += 1
   end
 
@@ -78,6 +102,7 @@ class Scheduler
   def stop_requested?
     return false unless stoppable_now?
 
+    show_busy_notice
     RubyOS.wm.interrupt_key?
   end
 
@@ -85,6 +110,19 @@ class Scheduler
     return true if @interpreter_depth > 0
 
     @stoppable_task && HW.hw_ticks - @step_started > PATIENCE
+  end
+
+  def watch_from(ticks)
+    @program_started = ticks
+    @notice_shown = false
+  end
+
+  # once per program: the desktop is frozen, so say why and what helps
+  def show_busy_notice
+    return if @notice_shown || HW.hw_ticks - @program_started < NOTICE_AFTER
+
+    @notice_shown = true
+    RubyOS.wm.announce(BUSY_NOTICE)
   end
 
   def run
@@ -104,6 +142,7 @@ class Scheduler
   def step(task)
     @stoppable_task = task.interpreted
     @step_started = HW.hw_ticks
+    watch_from(@step_started) if task.interpreted
     task.step
   ensure
     @stoppable_task = false
