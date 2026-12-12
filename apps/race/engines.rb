@@ -1,7 +1,7 @@
 # The two engines of the Race app. Both run the same scene file
 # (apps/race/mandelbrot.rb, plasma.rb, queens.rb): CompiledEngine calls the
 # classes Spinel compiled into the kernel, InterpretedEngine gives the file's
-# text to Fluxpinel and asks it to call them. RaceLane measures either one.
+# text to Fluxpinel and calls the interpreter's objects. RaceLane measures either one.
 
 # the scenes, by number
 module RaceScenes
@@ -123,11 +123,20 @@ class CompiledEngine < RaceEngine
 end
 
 # The same file, run by Fluxpinel. Its text is evaluated inside a module of
-# its own: by its bare name the class would be the compiled one. The scene
-# object lives in a console session, as the local variable `scene`.
+# its own: by its bare name the class would be the compiled one. The engine
+# holds the interpreter's scene object and calls its methods with
+# Fluxpinel.call, which parses nothing. (A console session would do too, but
+# a session keeps every line it was ever given: at some hundred lines a
+# second that used up all memory in about a minute.)
 class InterpretedEngine < RaceEngine
   NAMESPACE = 'RaceInterpreted'.freeze
-  VALUE_MARK = '=> '.freeze # how a session's reply starts when the line worked
+  # Hands a scene's pixels to the compiled RaceBoard. It is the interpreter
+  # that has to make this call: it turns its Array into the kernel's.
+  HAND = <<~RUBY.freeze
+    class Hand
+      def deliver(scene, first, size) = RaceBoard.deliver(scene.pixels[first, size], 0, first, size)
+    end
+  RUBY
 
   attr_reader :error, :units
 
@@ -135,44 +144,49 @@ class InterpretedEngine < RaceEngine
     super()
     @kind = kind
     @error = ''
-    @session = Fluxpinel.session
+    @scene = nil
+    @hand = nil
     @units = load_scene
   end
 
   def label = 'Interpreted by Fluxpinel'
 
   def load_scene
-    wrapped = "module #{NAMESPACE}\n#{RaceScenes.source(@kind)}\nend\n"
-    Fluxpinel.eval(wrapped)
     scene_class = "#{NAMESPACE}::#{RaceScenes::CLASS_NAMES[@kind]}"
-    ask("scene = #{scene_class}.new(#{RaceScenes::WIDTH}, #{RaceScenes::HEIGHT}); scene.units")
-  rescue StandardError => e
-    @error = "#{e.class}: #{e.message}"
+    interpret("module #{NAMESPACE}\n#{RaceScenes.source(@kind)}\n#{HAND}end\n")
+    @scene = interpret("#{scene_class}.new(#{RaceScenes::WIDTH}, #{RaceScenes::HEIGHT})")
+    @hand = interpret("#{NAMESPACE}::Hand.new")
+    ask(@scene, 'units', nil)
+  rescue StandardError, ScriptError => e
+    stop(e.class.to_s, e.message)
     1
   end
 
-  def start(round) = ask("scene.start(#{round})")
-  def advance(count) = ask("scene.advance(#{count})")
-  def solutions = RaceScenes.picture?(@kind) ? 0 : ask('scene.solutions')
+  def interpret(source) = Fluxpinel.eval(source)
+
+  def start(round) = ask(@scene, 'start', [round])
+  def advance(count) = ask(@scene, 'advance', [count])
+  def solutions = RaceScenes.picture?(@kind) ? 0 : ask(@scene, 'solutions', nil)
 
   def deliver(first_unit, count)
     return 0 unless RaceScenes.picture?(@kind)
 
-    first = first_unit * RaceScenes::WIDTH
-    size = count * RaceScenes::WIDTH
-    ask("RaceBoard.deliver(scene.pixels[#{first}, #{size}], 0, #{first}, #{size})")
+    ask(@hand, 'deliver', [@scene, first_unit * RaceScenes::WIDTH, count * RaceScenes::WIDTH])
   end
 
-  # Has the session evaluate one line and answers its Integer value; after
-  # an error the engine stays stopped and answers 0.
-  def ask(line)
+  # Calls a method of an object of the interpreter and answers its Integer
+  # value; after an error the engine stays stopped and answers 0.
+  def ask(object, method, arguments)
     return 0 unless @error.empty?
 
-    reply = Fluxpinel.feed(@session, line)
-    return reply.byteslice(VALUE_MARK.bytesize, 24).to_i if reply&.start_with?(VALUE_MARK)
-
-    @error = reply ? reply.lines.first.to_s.strip : 'the session ended'
+    Fluxpinel.call(object, method, arguments).to_s.to_i
+  rescue Interrupt, StandardError, ScriptError, SystemStackError, NoMemoryError => e
+    stop(e.class.to_s, e.message)
     0
+  end
+
+  def stop(error_class, message)
+    @error = "#{error_class}: #{message}"
   end
 end
 
