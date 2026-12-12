@@ -10,6 +10,8 @@ Linux underneath.
 
 This is an experiment to find out how far it can go, not a system to use for real work.
 
+**Try it in the browser: https://largo.github.io/rubyos/** (slow: see [In the browser](#in-the-browser)).
+
 ## The desktop
 
 Everything on the screen is drawn by Ruby, pixel by pixel: the wallpaper, anti-aliased text in
@@ -105,6 +107,23 @@ docker run --rm -e BOOT_WAIT=40 -v "$PWD:/os" rubyos-qemu sh /os/drive.sh shot "
 
 `patches/` has a small fix for Fluxpinel's single-threaded build (`THREADS=0`). It is merged upstream
 ([matz/spinel#14615](https://github.com/matz/spinel/pull/14615)), after the commit that `setup.sh` uses.
+
+## In the browser
+
+[web/](web/) runs the same kernel in [QEMU Wasm](https://github.com/ktock/qemu-wasm), QEMU compiled to
+WebAssembly. Every x86 instruction is translated inside the browser, so it is many times slower than
+QEMU on a PC: the desktop takes one to three minutes to appear.
+
+QEMU Wasm has no display, so the page reads the screen straight from the emulated machine's video
+memory. It finds it by a marker that `lib/host_link.rb` writes after the visible screen. Keys and the
+mouse go the other way through a ring buffer in the same place, which the window manager polls; QEMU's
+monitor and serial port proved slow to pass input on in WebAssembly. Sound is off.
+
+The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the kernel, and the page
+(`web/assemble.sh`), and publishes it. Locally, after `web/build-qemu.sh`, serve the output of
+`web/assemble.sh` with the headers `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. On GitHub Pages, which can't set headers,
+`coi-serviceworker.js` adds them.
 
 ## Limits
 

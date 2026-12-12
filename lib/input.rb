@@ -47,32 +47,45 @@ class Keyboard
     @alt = false
     @caps = false
     @ext = false
+    @fed = []
+  end
+
+  # a scancode from elsewhere than the PS/2 port (see HostLink)
+  def feed(code)
+    @fed << code
   end
 
   # the key presses since the last poll
   def poll
     out = []
     while (code = HW.hw_key) >= 0
-      if code == 0xE0
-        @ext = true
-        next
-      end
-      ext = @ext
-      @ext = false
-      release = code >= 0x80
-      code &= 0x7F
-      case code
-      when 0x2A, 0x36 then @shift = !release
-      when 0x1D then @ctrl = !release
-      when 0x38 then @alt = !release
-      else
-        next if release
-
-        ev = decode(code, ext)
-        out << ev if ev
-      end
+      scancode(code, out)
     end
+    @fed.each { |code| scancode(code, out) }
+    @fed = []
     out
+  end
+
+  # one byte of scancode set 1; a completed key press goes to out
+  def scancode(code, out)
+    if code == 0xE0
+      @ext = true
+      return
+    end
+    ext = @ext
+    @ext = false
+    release = code >= 0x80
+    code &= 0x7F
+    case code
+    when 0x2A, 0x36 then @shift = !release
+    when 0x1D then @ctrl = !release
+    when 0x38 then @alt = !release
+    else
+      return if release
+
+      event = decode(code, ext)
+      out << event if event
+    end
   end
 
   def decode(code, ext)
@@ -123,7 +136,7 @@ class Mouse
     @states = []
   end
 
-  # the [x, y, buttons] of each packet since the last call: a click shorter
+  # the [x, y, buttons, clicks] of each packet since the last call: a click shorter
   # than a frame is still a press and a release
   def take_states
     s = @states
@@ -189,11 +202,21 @@ class Mouse
       @x = (@x + dx).clamp(0, @w - 1)
       @y = (@y - dy).clamp(0, @h - 1)
       @buttons = flags & 7
-      @states << [@x, @y, @buttons]
+      @states << [@x, @y, @buttons, 0]
       @packet = []
       changed = true
     end
     changed
+  end
+
+  # an absolute position from elsewhere than the PS/2 port (see HostLink);
+  # clicks is the host's count for a press (2: double click), 0 if unknown
+  def move_to(x, y, buttons, wheel, clicks)
+    @x = x.clamp(0, @w - 1)
+    @y = y.clamp(0, @h - 1)
+    @buttons = buttons & 7
+    @wheel += wheel
+    @states << [@x, @y, @buttons, clicks]
   end
 
   def take_wheel

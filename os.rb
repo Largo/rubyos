@@ -8,6 +8,7 @@ require_relative 'lib/input'
 require_relative 'lib/sched'
 require_relative 'lib/app'
 require_relative 'lib/wallpaper'
+require_relative 'lib/host_link'
 require_relative 'lib/wm'
 require_relative 'apps/registry'
 
@@ -64,12 +65,13 @@ module RubyOS
     Serial.log 'RubyOS: kernel up'
 
     vga = PCI.find(0x1234, 0x1111)
-    lfb = HW.hw_map(PCI.bar(vga, 0), W * H * 4)
+    lfb = HW.hw_map(PCI.bar(vga, 0), (W * H * 4) + HostLink::SIZE)
     Display.mode(W, H)
+    @host_link = HostLink.new(lfb, W, H)
     @sched = Scheduler.new
     @files = FileStore.new
     t = HW.hw_ticks
-    @wm = WM.new(W, H, lfb)
+    @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     @sched.spawn('desktop') { desktop_task }
@@ -81,7 +83,10 @@ module RubyOS
     loop do
       @wm.frame
       frames += 1
-      Serial.log 'RubyOS: first frame' if frames == 1
+      if frames == 1
+        Serial.log 'RubyOS: first frame'
+        @host_link.stage = HostLink::DESKTOP_UP
+      end
       Fiber.yield
     end
   end

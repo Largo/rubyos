@@ -42,6 +42,14 @@ module Gfx
     out
   end
 
+  # from mixed with to by weight/256 (0..256), red, green and blue only, in integers
+  def self.lerp(from, to, weight)
+    keep = 256 - weight
+    red_blue = ((((from & 0xFF00FF) * keep) + ((to & 0xFF00FF) * weight)) >> 8) & 0xFF00FF
+    green = ((((from & 0xFF00) * keep) + ((to & 0xFF00) * weight)) >> 8) & 0xFF00
+    red_blue | green
+  end
+
   # the point of the rounded rectangle's inner rectangle nearest to (px, py):
   # the center of the corner circle when the point is in a corner
   def self.nearest_inner(px, py, rect_x, rect_y, rect_w, rect_h, radius)
@@ -477,30 +485,67 @@ class Canvas
   end
 
   # a bilinear scale of all of src into the rectangle (dx, dy, width, height)
+  # src stretched (or shrunk) to width x height at (dx, dy), smoothed: each
+  # source row is stretched once, then neighbouring stretched rows are mixed.
+  # Integer math throughout; the result is opaque.
   def scale(src, dx, dy, width, height)
+    first_col = [0, @clip_x0 - dx].max
+    last_col = [width, @clip_x1 - dx].min
+    return if first_col >= last_col
+
+    lefts, rights, weights = Canvas.sample_points(src.w, width)
+    stretched = Array.new(src.h)
     row = [0, @clip_y0 - dy].max
     last_row = [height, @clip_y1 - dy].min
     while row < last_row
-      source_y = [((row + 0.5) * src.h / height) - 0.5, 0.0].max
-      scale_row(src, dy + row, source_y, dx, width)
+      position = Canvas.source_position(row, src.h, height)
+      upper = position >> 8
+      lower = [upper + 1, src.h - 1].min
+      stretched[upper] ||= stretch_row(src, upper, lefts, rights, weights)
+      stretched[lower] ||= stretch_row(src, lower, lefts, rights, weights)
+      mix_rows(stretched[upper], stretched[lower], position & 255, ((dy + row) * @w) + dx, first_col, last_col)
       row += 1
     end
   end
 
-  def scale_row(src, y, source_y, dx, width)
-    y0 = source_y.to_i
-    y1 = [y0 + 1, src.h - 1].min
-    ty = source_y - y0
-    col = [0, @clip_x0 - dx].max
-    last_col = [width, @clip_x1 - dx].min
+  # where output pixel index lands in the source, in 1/256 pixels (pixel centres line up)
+  def self.source_position(index, source_size, size)
+    [((((2 * index) + 1) * source_size * 128) / size) - 128, 0].max
+  end
+
+  # for each output column: the two source columns around it and the weight of the right one
+  def self.sample_points(source_width, width)
+    lefts = Array.new(width, 0)
+    rights = Array.new(width, 0)
+    weights = Array.new(width, 0)
+    col = 0
+    while col < width
+      position = source_position(col, source_width, width)
+      lefts[col] = position >> 8
+      rights[col] = [lefts[col] + 1, source_width - 1].min
+      weights[col] = position & 255
+      col += 1
+    end
+    [lefts, rights, weights]
+  end
+
+  def stretch_row(src, source_row, lefts, rights, weights)
+    start = source_row * src.w
+    pixels = src.px
+    width = lefts.size
+    out = Array.new(width, 0)
+    col = 0
+    while col < width
+      out[col] = Gfx.lerp(pixels[start + lefts[col]], pixels[start + rights[col]], weights[col])
+      col += 1
+    end
+    out
+  end
+
+  def mix_rows(upper, lower, weight, row_start, first_col, last_col)
+    col = first_col
     while col < last_col
-      source_x = [((col + 0.5) * src.w / width) - 0.5, 0.0].max
-      x0 = source_x.to_i
-      x1 = [x0 + 1, src.w - 1].min
-      tx = source_x - x0
-      top = Gfx.mix(src.px[(y0 * src.w) + x0], src.px[(y0 * src.w) + x1], tx)
-      bottom = Gfx.mix(src.px[(y1 * src.w) + x0], src.px[(y1 * src.w) + x1], tx)
-      @px[(y * @w) + dx + col] = Gfx.mix(top, bottom, ty) | 0xFF000000
+      @px[row_start + col] = Gfx.lerp(upper[col], lower[col], weight) | 0xFF000000
       col += 1
     end
   end
