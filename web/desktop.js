@@ -16,6 +16,7 @@ const SLOTS = 256;
 const DESKTOP_UP = 2;
 const KEY = 1;
 const MOUSE = 2;
+const CLIPBOARD = 3;
 
 const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
@@ -49,17 +50,29 @@ function words() {
   return new Uint32Array(memoryBuffer());
 }
 
-// queues one event for HostLink#poll; drops it if the ring is full
+// Queues one event for HostLink#poll. What the ring has no room for waits
+// here, and goes in as the kernel reads on (see frame).
+const waiting = [];
+
+function fillRing() {
+  if (mailbox < 0 || !waiting.length) return;
+  const memory = words();
+  let written = Atomics.load(memory, mailbox + WRITTEN);
+  const room = SLOTS - ((written - Atomics.load(memory, mailbox + READ)) >>> 0);
+  waiting.splice(0, Math.max(room, 0)).forEach(([head, data]) => {
+    const slot = mailbox + RING + ((written % SLOTS) * 2);
+    Atomics.store(memory, slot, head);
+    Atomics.store(memory, slot + 1, data);
+    written = (written + 1) >>> 0;
+    Atomics.store(memory, mailbox + WRITTEN, written);
+  });
+  afterEvent(memory);
+}
+
 function sendEvent(head, data) {
   if (mailbox < 0) return;
-  const memory = words();
-  const written = Atomics.load(memory, mailbox + WRITTEN);
-  if (written - Atomics.load(memory, mailbox + READ) >= SLOTS) return;
-  const slot = mailbox + RING + ((written % SLOTS) * 2);
-  Atomics.store(memory, slot, head);
-  Atomics.store(memory, slot + 1, data);
-  Atomics.store(memory, mailbox + WRITTEN, (written + 1) >>> 0);
-  afterEvent(memory);
+  waiting.push([head >>> 0, data >>> 0]);
+  fillRing();
 }
 
 // --- keyboard: KeyboardEvent.code to PS/2 scancode set 1 ---
@@ -170,10 +183,14 @@ let buttons = 0;
 let wheel = 0;
 let pointerMoved = false;
 
+// The picture keeps its shape: in full screen it has bars beside or above it.
 function trackPointer(event) {
   const box = canvas.getBoundingClientRect();
-  pointerX = Math.max(0, Math.min(WIDTH - 1, Math.round(((event.clientX - box.left) / box.width) * WIDTH)));
-  pointerY = Math.max(0, Math.min(HEIGHT - 1, Math.round(((event.clientY - box.top) / box.height) * HEIGHT)));
+  const scale = Math.min(box.width / WIDTH, box.height / HEIGHT);
+  const left = box.left + ((box.width - (WIDTH * scale)) / 2);
+  const top = box.top + ((box.height - (HEIGHT * scale)) / 2);
+  pointerX = Math.max(0, Math.min(WIDTH - 1, Math.round((event.clientX - left) / scale)));
+  pointerY = Math.max(0, Math.min(HEIGHT - 1, Math.round((event.clientY - top) / scale)));
   pointerMoved = true;
 }
 
@@ -206,6 +223,88 @@ canvas.addEventListener('wheel', (event) => {
 }, { passive: false });
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
+// --- touch: a finger is the left button; two taps close together are a double click ---
+
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_PIXELS = 40;
+let lastTap = { time: 0, x: 0, y: 0 };
+
+function isSecondTap(touch) {
+  const near = Math.hypot(touch.clientX - lastTap.x, touch.clientY - lastTap.y) < DOUBLE_TAP_PIXELS;
+  const second = near && performance.now() - lastTap.time < DOUBLE_TAP_MS;
+  lastTap = second ? { time: 0, x: 0, y: 0 } : { time: performance.now(), x: touch.clientX, y: touch.clientY };
+  return second;
+}
+
+canvas.addEventListener('touchstart', (event) => {
+  event.preventDefault(); // or the browser makes mouse events of it as well
+  canvas.focus();
+  const touch = event.changedTouches[0];
+  trackPointer(touch);
+  sendMouse(); // the pointer jumps there first, so the press is not a drag from where it was
+  buttons |= 1;
+  sendMouse(isSecondTap(touch) ? 2 : 1);
+}, { passive: false });
+canvas.addEventListener('touchmove', (event) => {
+  event.preventDefault();
+  trackPointer(event.changedTouches[0]);
+}, { passive: false });
+['touchend', 'touchcancel'].forEach((type) => canvas.addEventListener(type, (event) => {
+  event.preventDefault();
+  trackPointer(event.changedTouches[0]);
+  buttons &= ~1;
+  sendMouse();
+}));
+
+// --- the clipboard: the host's text becomes RubyOS's (lib/clipboard.rb), and Ctrl+V pastes it ---
+
+const CLIPBOARD_BYTES = 6;         // in one event
+const MAX_PASTE_BYTES = 64 * 1024;
+const CONTROL = 0x1D;
+const KEY_V = 0x2F;
+// what RubyOS's font has no glyph for in a text from elsewhere
+const PLAIN = {
+  '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"', '\u2013': '-', '\u2014': '-', '\u2026': '...', '\u00A0': ' ',
+};
+
+function plainBytes(text) {
+  const plain = text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ')
+    .replace(/[^\n\x20-\x7E]/g, (character) => PLAIN[character] ?? '?');
+  return new TextEncoder().encode(plain).subarray(0, MAX_PASTE_BYTES);
+}
+
+// Puts text into RubyOS's clipboard and presses Ctrl+V, so the app in front pastes it.
+export function pasteText(text) {
+  const bytes = plainBytes(text);
+  sendEvent(CLIPBOARD << 24, 0);
+  for (let start = 0; start < bytes.length; start += CLIPBOARD_BYTES) {
+    const piece = [...bytes.subarray(start, start + CLIPBOARD_BYTES)];
+    const count = piece.length;
+    while (piece.length < CLIPBOARD_BYTES) piece.push(0);
+    sendEvent((CLIPBOARD << 24) | (count << 16) | (piece[0] << 8) | piece[1],
+      (piece[2] << 24) | (piece[3] << 16) | (piece[4] << 8) | piece[5]);
+  }
+  setShift(false);
+  sendScancode(CONTROL, false);
+  sendScancode(KEY_V, false);
+  sendScancode(KEY_V, true);
+  sendScancode(CONTROL, true);
+  canvas.focus();
+}
+
+document.getElementById('paste')?.addEventListener('click', async () => {
+  try {
+    pasteText(await navigator.clipboard.readText());
+  } catch {
+    showStatus('The browser did not allow reading the clipboard.');
+    setTimeout(() => showStatus(''), 3000);
+  }
+});
+
+document.getElementById('fullscreen')?.addEventListener('click', () => {
+  canvas.parentElement.requestFullscreen().then(() => canvas.focus());
+});
+
 // --- the screen ---
 
 function drawScreen() {
@@ -232,6 +331,7 @@ function frame() {
   if (desktopUp) {
     drawScreen();
     if (pointerMoved) sendMouse();
+    fillRing();
   }
   requestAnimationFrame(frame);
 }

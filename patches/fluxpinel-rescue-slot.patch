@@ -1,0 +1,20 @@
+diff --git a/fluxpinel/src/exc.c b/fluxpinel/src/exc.c
+index ed033f94..56897b31 100644
+--- a/fluxpinel/src/exc.c
++++ b/fluxpinel/src/exc.c
+@@ -32,7 +32,15 @@ static int fx_is_exc_class(const FxClass *k) {
+    a class of Fluxpinel, else a class of the kernel. */
+ static const char *fx_exc_parent(const char *name) {
+   FxClass *k;
++  /* A rescue of AOT code asks while it matches its clauses, and reads the
++     caught exception after a clause that did not match: from the slot past
++     the top of the handler stack, which the entry of the hook takes and
++     clears. The lookup allocates nothing, so the slot goes back as it was. */
++  const char *caught_msg = sp_exc_msg[sp_exc_top];
++  void *caught_obj = sp_exc_obj[sp_exc_top];
+   FX_HOOKED(k = fx_class_named(name));
++  sp_exc_msg[sp_exc_top] = caught_msg;
++  sp_exc_obj[sp_exc_top] = caught_obj;
+   if (k && k->cls_id >= FX_CLS_BASE) return k->super ? k->super->name : NULL;
+   return fx_kernel_hooks.exc_parent ? fx_kernel_hooks.exc_parent(name) : NULL;
+ }

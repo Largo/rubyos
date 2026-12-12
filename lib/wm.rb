@@ -64,12 +64,24 @@ class WM
   def bar_top = @h - TASKBAR_H
 
   # ---- windows ----
+  # A new window goes to the middle of the desktop beside the icons, a step
+  # right of and below the window before it. One too wide for that room takes
+  # the whole width, and covers icons.
+  def new_window_left(width)
+    room_left = icons_right
+    room_left = 0 if width > @w - room_left
+    middle = room_left + ((@w - room_left - width) / 2)
+    (middle + (@windows.size * 28) - 60).clamp(room_left, [@w - width, room_left].max)
+  end
+
+  def new_window_top(height)
+    middle = (@h - TASKBAR_H - height - Window::TITLE_H) / 2
+    (middle + (@windows.size * 24) - 40).clamp(0, @h - TASKBAR_H - 60)
+  end
+
   def open(app)
     cw, ch = app.initial_size
-    n = @windows.size
-    x = (((@w - cw) / 2) + (n * 28) - 60).clamp(0, [@w - cw, 0].max)
-    y = (((@h - TASKBAR_H - ch - Window::TITLE_H) / 2) + (n * 24) - 40).clamp(0, @h - TASKBAR_H - 60)
-    win = Window.new(app, x, y, cw, ch)
+    win = Window.new(app, new_window_left(cw), new_window_top(ch), cw, ch)
     app.window = win
     @windows << win
     @buttons << win

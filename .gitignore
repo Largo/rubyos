@@ -10,3 +10,4 @@
 /.claude/
 /build-wasm/
 /poc/
+/node_modules/

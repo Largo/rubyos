@@ -29,7 +29,7 @@ What the disk turned out to be decides the rest:
 
 | The disk | What RubyOS does |
 |----------|------------------|
-| none (the browser version, `RUBYOS_DISK=none`) | files in memory, the default files |
+| none (`RUBYOS_DISK=none`) | files in memory, the default files |
 | blank: the first 128 KB are zero | formats it, writes the default files (`motd`, `todo`, `hello.rb`), a toast says so |
 | a RubyFS volume | loads its files; the default files are not created again |
 | anything else, or a volume that fails a check | never writes to it; files in memory, a toast says so |
@@ -42,6 +42,16 @@ type `files.format_disk` at the `irb` prompt: it erases the disk and saves the f
 
 A file that does not fit (disk full, 128 files, a name over 48 bytes) stays in memory, with a
 toast; one that was left out for lack of room is tried again after the next removal.
+
+## In the browser
+
+The WebAssembly port has the same disk: `wasm/disk.c` is an IDE disk of 8 MB as far as the driver uses
+one, so `lib/ata.rb` and `lib/rubyfs.rb` run unchanged. Its sectors are in the kernel's memory. The
+page (`web/disk.js`) shares that memory: it stores the whole image in the browser's IndexedDB each
+time the driver empties the write cache, and hands the stored image back when the kernel starts. So
+files survive a reload, a `reboot`, and closing the browser, for as long as the browser keeps the
+site's data. `?disk=new` in the address erases the stored image and starts on a blank disk. The
+emulated PC (`pc.html`) has no disk.
 
 ## The format (RubyFS, version 1)
 

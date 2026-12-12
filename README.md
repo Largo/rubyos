@@ -10,7 +10,7 @@ Linux underneath.
 
 This is an experiment to find out how far it can go, not a system to use for real work.
 
-**Try it in the browser: https://largo.github.io/rubyos/** (slow: see [In the browser](#in-the-browser)).
+**Try it in the browser: https://largo.github.io/rubyos/** (how: see [In the browser](#in-the-browser)).
 
 ## The desktop
 
@@ -88,7 +88,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
-| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card), Fibers by JSPI ([below](#in-the-browser)) |
+| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk), Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
 hardware through small functions such as `hw_outb` and `hw_poke32`; drivers are Ruby on top.
@@ -159,8 +159,8 @@ and by Emscripten to WebAssembly instead of x86-64. Nothing is emulated, so the 
 second after the download, and apps open at once.
 
 `wasm/web.c` takes the place of `kernel.c` and `boot.S`. It is the machine the Ruby drivers talk to: a
-screen in memory, the hardware clock, the timer chip, a sound card, and "nothing there" for every other
-I/O port. So the drivers find no disk: files are lost when the page is reloaded.
+screen in memory, the hardware clock, the timer chip, a sound card, a hard disk, and "nothing there" for
+every other I/O port.
 
 | What a kernel needs | On the PC | In the browser |
 |---------------------|-----------|----------------|
@@ -169,8 +169,13 @@ I/O port. So the drivers find no disk: files are lost when the page is reloaded.
 | Waiting for the next interrupt | `hlt` | the kernel runs in a worker and sleeps with `Atomics.wait` |
 | Screen and input | the VGA card, PS/2 | the page shares the worker's memory, draws from it and writes events into HostLink's ring |
 | Sound | QEMU's AC97 card | `wasm/sound.c` is an AC97 card as far as `lib/ac97.rb` uses one; the page plays its buffers with WebAudio (`web/sound.js`) |
+| Files | an IDE disk (`build/disk.img`) | `wasm/disk.c` is an IDE disk as far as `lib/ata.rb` uses one; the page keeps its sectors in the browser's storage (`web/disk.js`) |
 | Ctrl+C for a running program | the timer interrupt | the page sets a flag in the shared memory six times a second |
 | Deep recursion | a guard page, then SystemStackError | the interpreter runs on a JSPI stack of its own, whose overflow the caller survives |
+
+Under the screen, "Paste from my clipboard" puts your clipboard's text into RubyOS's clipboard and
+pastes it into the app in front, and "Full screen" does what it says. A touch screen works as the mouse.
+The page address takes `?disk=new` to start over with a blank disk.
 
 It needs a browser with JSPI and 64-bit memory (Chrome 137 or later; other browsers as they get both).
 `wasm/build.sh` builds it with Emscripten 4; then `python3 web/serve.py build-wasm/site 8000`.
@@ -187,7 +192,8 @@ mouse go the other way through a ring buffer in the same place, which the window
 monitor and serial port proved slow to pass input on in WebAssembly. Sound is off.
 
 The `Pages` GitHub workflow builds both, QEMU Wasm (`web/build-qemu.sh`, cached) included, puts the
-pages together (`web/assemble.sh`), and publishes them. The pages need the headers
+pages together (`web/assemble.sh`), boots the WebAssembly port in a headless browser
+(`test/browser_smoke.js`), and publishes them. The pages need the headers
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which
 `web/serve.py` sends. On GitHub Pages, which can't set headers, `coi-serviceworker.js` adds them.
 
@@ -209,7 +215,9 @@ pages together (`web/assemble.sh`), and publishes them. The pages need the heade
 - Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them
   are held in memory too. No directories, at most 128 files and 64 MB. A change reaches the disk
   a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
-  Without a disk, as in the browser, files are lost on reboot. More in [docs/DISK.md](docs/DISK.md).
+  Without a disk, files are lost on reboot. In the browser the disk is kept in that browser's storage
+  for the page: another browser, a private window or cleared site data starts with a blank one, and
+  two tabs open at once overwrite each other's disk. More in [docs/DISK.md](docs/DISK.md).
 - There is no network driver.
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
