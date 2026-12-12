@@ -3,9 +3,10 @@ require_relative '../lib/synth'
 require_relative '../lib/songs'
 
 # Music: a player for the synthesizer's songs, through the AC97 driver.
-# The sound is rendered a few buffers ahead in tick; the window is drawn
-# again only when something changed, or about 12 times a second while the
-# visualizer moves.
+# A scheduler task renders the sound a few buffers ahead, so it keeps
+# playing while the window is minimized (minimized windows get no tick).
+# The window is drawn again only when something changed, or about 12 times
+# a second while the visualizer moves.
 class Music < App
   MARGIN = 16
   PLAYLIST_W = 250
@@ -14,7 +15,9 @@ class Music < App
   BARS = 28
   VISUALIZER_SAMPLES = 512
   REDRAW_TICKS = 8 # 100 ticks a second
-  BUFFERS_PER_TICK = 6
+  BUFFERS_PER_STEP = 6 # at most this many rendered per scheduler step, so the desktop stays smooth
+  COMPACT_W = 600 # narrower than this, the playlist is hidden
+  VOLUME_W = 100
   SKIP_BACK_SECONDS = 3 # ⏮ restarts the song when it played longer than this
 
   def title = 'Music'
@@ -26,6 +29,7 @@ class Music < App
     super
     @song_index = 0
     @playing = false
+    @sound_task_running = false
     @resume_at = 0
     @hot = ''
     @pressed = ''
@@ -54,25 +58,37 @@ class Music < App
 
   def song = Songs.all[@song_index]
 
+  # Moves the visualizer: the bars follow the sound while playing and
+  # fall to rest after a pause.
   def tick
-    return unless @playing
-
-    if driver.owner != self
-      pause # another Music window took the sound card
-      return
-    end
-    feed_sound_card
-    next_song if synth.finished? && driver.queued_buffers == 0
     return if Port.ticks < @redraw_at
+    return unless @playing || @levels.any?(&:positive?)
 
     @redraw_at = Port.ticks + REDRAW_TICKS
-    measure_levels
+    @playing ? measure_levels : decay_levels
     invalidate
+  end
+
+  def start_sound_task
+    return if @sound_task_running
+
+    @sound_task_running = true
+    RubyOS.sched.spawn('music') { run_sound_task }
+  end
+
+  # The task ends when playing stops; play starts it again.
+  def run_sound_task
+    while @playing
+      feed_sound_card
+      next_song if synth.finished? && driver.queued_buffers == 0
+      Fiber.yield
+    end
+    @sound_task_running = false
   end
 
   def feed_sound_card
     fed = 0
-    while fed < BUFFERS_PER_TICK && driver.wants_samples? && !synth.finished?
+    while fed < BUFFERS_PER_STEP && driver.wants_samples? && !synth.finished?
       synth.render(@samples, @samples.size)
       driver.submit(@samples)
       fed += 1
@@ -87,6 +103,7 @@ class Music < App
     synth.seek(@resume_at)
     @playing = true
     @redraw_at = 0
+    start_sound_task
     invalidate
   end
 
@@ -151,7 +168,7 @@ class Music < App
   def band_coefficients
     @band_coefficients ||= Array.new(BARS) do |band|
       hertz = 110.0 * (2.0**(5.0 * band / (BARS - 1)))
-      (2.0 * Math.cos(2.0 * Math::PI * hertz / driver.card_rate) * 16_384).round
+      (2.0 * Math.cos(2.0 * Math::PI * hertz / driver.sample_rate) * 16_384).round
     end
   end
 
@@ -183,24 +200,27 @@ class Music < App
   end
 
   def decay_levels
-    @levels.map! { |level| level / 2 }
+    @levels.map! { |level| level * 2 / 3 }
   end
 
   # ---- layout ----
 
-  def main_w = width - (3 * MARGIN) - PLAYLIST_W
+  def compact? = width < COMPACT_W
+  def main_w = compact? ? width - (2 * MARGIN) : width - (3 * MARGIN) - PLAYLIST_W
   def playlist_x = width - MARGIN - PLAYLIST_W
   def visualizer_rect = [MARGIN, MARGIN + ART + 16, main_w, progress_y - ART - (3 * MARGIN)]
   def progress_y = height - 116
   # the centre line of the buttons
   def controls_y = height - 48
   def controls_x = MARGIN + (main_w / 2)
-  def volume_rect = [MARGIN + main_w - 110, controls_y - 3, 100, 6]
+  # beside the buttons when there is room; the keys and the wheel work anyway
+  def volume_shown? = main_w >= 400
+  def volume_rect = [MARGIN + main_w - VOLUME_W - 10, controls_y - 3, VOLUME_W, 6]
   def row_y(index) = MARGIN + 56 + (index * ROW_H)
 
   def button_at(x, y)
     return 'progress' if y >= progress_y + 10 && y < progress_y + 34 && x >= MARGIN && x < MARGIN + main_w
-    return 'volume' if (y - controls_y).abs < 14 && x >= volume_rect[0] - 6 && x < volume_rect[0] + 106
+    return 'volume' if on_volume?(x, y)
 
     return '' if (y - controls_y).abs >= 24
 
@@ -212,8 +232,13 @@ class Music < App
     ''
   end
 
+  def on_volume?(x, y)
+    left = volume_rect[0]
+    volume_shown? && (y - controls_y).abs < 14 && x >= left - 6 && x < left + VOLUME_W + 6
+  end
+
   def row_at(x, y)
-    return -1 if x < playlist_x || x >= playlist_x + PLAYLIST_W || y < row_y(0)
+    return -1 if compact? || x < playlist_x || x >= playlist_x + PLAYLIST_W || y < row_y(0)
 
     index = (y - row_y(0)) / ROW_H
     index < Songs.all.size ? index : -1
@@ -250,14 +275,15 @@ class Music < App
     invalidate
   end
 
+  # the current song goes on where it is; another one starts from the top
   def choose_song_and_play(index)
-    choose_song(index)
+    choose_song(index) unless index == @song_index
     play unless @playing
   end
 
   def drag(x)
     case @pressed
-    when 'volume' then self.volume = (x - volume_rect[0]) * 100 / volume_rect[2]
+    when 'volume' then self.volume = (x - volume_rect[0]) * 100 / VOLUME_W
     when 'progress'
       @scrub_percent = ((x - MARGIN) * 1000 / main_w).clamp(0, 1000)
       invalidate
@@ -296,15 +322,14 @@ class Music < App
   # ---- drawing ----
 
   def draw(canvas)
-    decay_levels unless @playing
     canvas.clear(Theme::WINDOW)
     draw_cover(canvas)
     draw_song_info(canvas)
     draw_visualizer(canvas)
     draw_progress(canvas)
     draw_controls(canvas)
-    draw_volume(canvas)
-    draw_playlist(canvas)
+    draw_volume(canvas) if volume_shown?
+    draw_playlist(canvas) unless compact?
   end
 
   # the song's cover: its two colors, soft rings and a note, drawn once
@@ -354,9 +379,11 @@ class Music < App
 
   def draw_visualizer(c)
     x, y, w, h = visualizer_rect
-    c.rrect(x, y, w, h, 10, Theme::PANEL)
     gap = 4
     bar_w = (w - 32 - (gap * (BARS - 1))) / BARS
+    return if h < 48 || bar_w < 2 # the window is too small for it
+
+    c.rrect(x, y, w, h, 10, Theme::PANEL)
     left = x + ((w - (bar_w * BARS) - (gap * (BARS - 1))) / 2)
     floor = y + h - 14
     tallest = h - 28

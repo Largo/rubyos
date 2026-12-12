@@ -7,7 +7,8 @@
 # mono samples at a time; the driver copies them to both channels.
 #
 # Without a card the driver keeps time with the timer instead, so a player
-# behaves the same, only silently.
+# behaves the same, only silently. Either way the driver keeps a copy of
+# every buffer's mono samples in a Ruby Array, for visualizers.
 class AC97
   VENDOR = 0x8086
   DEVICE = 0x2415
@@ -48,15 +49,12 @@ class AC97
 
   # buffers to queue before the engine starts, and seconds of sound to keep ahead
   PREFILL_BUFFERS = 3
-  LEAD_TENTHS = 4
+  LEAD_TENTHS = 7 # enough to ride out a full window redraw under emulation
 
   # There is one card and 1 MB of DMA memory: every player shares this driver.
   def self.shared
     @shared ||= AC97.new
   end
-
-  # the card's rate in frames per second
-  attr_reader :card_rate
 
   # the app playing now: one app at a time has the card
   attr_accessor :owner
@@ -66,15 +64,15 @@ class AC97
     @device = PCI.find(VENDOR, DEVICE)
     @mixer = 0
     @bus_master = 0
+    @buffers = 0
+    @descriptors = 0
+    @card_rate = PREFERRED_RATE
     @present = @device >= 0
-    @card_rate = FIXED_RATE
-    @buffers = HW.hw_dma(BUFFERS * BUFFER_BYTES)
-    @descriptors = HW.hw_dma(BUFFERS * 8)
-    @present &&= @buffers != 0 && @descriptors != 0
-    @buffers = HW.hw_dma(BUFFERS * BUFFER_BYTES) if @buffers == 0
+    allocate_dma_memory if @present
+    @present &&= @buffers != 0 && @descriptors != 0 # the 1 MB DMA pool can run out
     set_up_card if @present
-    @card_rate = PREFERRED_RATE unless @present
     @repeat = @card_rate >= 44_100 ? 2 : 1
+    @recent = Array.new(BUFFERS * samples_per_buffer, 0)
     reset
   end
 
@@ -91,7 +89,7 @@ class AC97
     if @present
       HW.hw_outb(@bus_master + PCM_OUT_CONTROL, 0)
       HW.hw_outb(@bus_master + PCM_OUT_CONTROL, CONTROL_RESET)
-      nil while (HW.hw_inb(@bus_master + PCM_OUT_CONTROL) & CONTROL_RESET) != 0
+      wait_until_reset_done
       HW.hw_outl(@bus_master + PCM_OUT_BDBAR, @descriptors)
     end
     @running = false
@@ -108,7 +106,8 @@ class AC97
   # and hands it to the card.
   def submit(samples)
     index = (@last_index + 1) % BUFFERS
-    copy_to_buffer(samples, @buffers + (index * BUFFER_BYTES))
+    remember(samples, index)
+    copy_to_buffer(samples, @buffers + (index * BUFFER_BYTES)) if @present
     @last_index = index
     @submitted += 1
     HW.hw_outb(@bus_master + PCM_OUT_LVI, index) if @present
@@ -137,14 +136,14 @@ class AC97
     (((queued - 1) * CARD_FRAMES_PER_BUFFER) + left_in_current) / @repeat
   end
 
-  # The mono samples the card plays now, count of them (at most
-  # CARD_FRAMES_PER_BUFFER), into out: what a visualizer shows.
+  # The first count mono samples (at most samples_per_buffer) of the buffer
+  # the card plays now, into out: what a visualizer shows.
   def playing_samples(out, count)
-    address = @buffers + (playing_index * BUFFER_BYTES)
+    count = samples_per_buffer if count > samples_per_buffer
+    first = playing_index * samples_per_buffer
     i = 0
     while i < count
-      left = HW.hw_peek16(address + (i * 4))
-      out[i] = left >= 0x8000 ? left - 0x10000 : left
+      out[i] = @recent[first + i]
       i += 1
     end
     out
@@ -153,6 +152,12 @@ class AC97
   private
 
   def lead_buffers = [(@card_rate * LEAD_TENTHS / 10 / CARD_FRAMES_PER_BUFFER) + 1, BUFFERS - 2].min
+
+  # 128 KB of sound and the descriptor list; 0 where the pool is used up
+  def allocate_dma_memory
+    @buffers = HW.hw_dma(BUFFERS * BUFFER_BYTES)
+    @descriptors = HW.hw_dma(BUFFERS * 8)
+  end
 
   def set_up_card
     PCI.enable(@device)
@@ -174,6 +179,7 @@ class AC97
 
   # PREFERRED_RATE when the codec does variable rates, else 48 kHz
   def choose_rate
+    @card_rate = FIXED_RATE
     return if (HW.hw_inw(@mixer + EXTENDED_AUDIO_ID) & VARIABLE_RATE) == 0
 
     control = HW.hw_inw(@mixer + EXTENDED_AUDIO_CONTROL)
@@ -190,6 +196,21 @@ class AC97
       entry = @descriptors + (index * 8)
       HW.hw_poke32(entry, @buffers + (index * BUFFER_BYTES))
       HW.hw_poke32(entry + 4, (BUFFER_BYTES / 2) | BUFFER_UNDERRUN_SILENT)
+    end
+  end
+
+  def wait_until_reset_done
+    deadline = HW.hw_ticks + 10
+    nil while (HW.hw_inb(@bus_master + PCM_OUT_CONTROL) & CONTROL_RESET) != 0 && HW.hw_ticks < deadline
+  end
+
+  def remember(samples, index)
+    count = samples_per_buffer
+    first = index * count
+    i = 0
+    while i < count
+      @recent[first + i] = samples[i]
+      i += 1
     end
   end
 
