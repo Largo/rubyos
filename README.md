@@ -21,7 +21,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | App | What it does |
 |-----|--------------|
 | Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `install FILE` puts a live app into the start menu, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network |
-| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error; a file with an app in it gets a window ([Live apps](#live-apps)) |
+| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error; a file with an app in it gets a window ([Live apps](#live-apps)). In the browser, **F8** copies a [share link](#share-links) to the program |
 | Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
 | Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
 | Calculator | With operator precedence, parentheses and percent as on a pocket calculator (200 + 10 % = 220), by its own parser; a history of results to use again |
@@ -228,6 +228,42 @@ pastes it into the app in front, and "Full screen" does what it says. What you c
 (Ctrl+C in Code, Notes, Calculator or a text field) goes to your computer's clipboard too. A touch screen
 works as the mouse.
 The page address takes `?disk=new` to start over with a blank disk.
+
+#### Share links
+
+A link to the page can carry a Ruby program and name an app to open:
+
+```
+https://largo.github.io/rubyos/?app=Music#code=cHV0cyAxICsgMQ&name=sum.rb
+```
+
+- `app` opens an app when the desktop is up. Case, spaces and dashes do not matter: `system-monitor`,
+  `System%20Monitor`.
+- `code` is a program, as Base64 of its UTF-8 bytes (the URL-safe alphabet without padding; plain Base64
+  is read too). It opens in Code, under `name` or as `shared.rb`. `app` and `code` may each be in the
+  query or after the `#`; Share puts the program after the `#`, which browsers do not send to the server.
+- In Code, the **Share** button or **F8** copies such a link for the text in the editor, saved or not.
+  The link is built in Ruby (`apps/share_link.rb`, `lib/base64url.rb`) and reaches your clipboard the
+  way every copy does. If the browser refuses the clipboard, the page puts the link in the address bar and says so.
+- To make one outside RubyOS:
+  `ruby -rbase64 -e 'puts "https://largo.github.io/rubyos/#code=" + Base64.urlsafe_encode64(File.read("sum.rb"), padding: false)'`
+
+A link is someone else's program, and your files are on a disk that stays. So a program from a link is
+**never run by the link**: it is shown, and runs when you press F5. It is **not saved** either, and it
+cannot replace a file: when a file of its name exists with another text, it opens as `sum2.rb`, and
+nothing is written until you press Ctrl+S (or edit it and then close the window, which saves as Code
+always does). Its name is reduced to letters, digits, `.`, `_` and `-`.
+
+The page tells RubyOS its address through HostLink once the desktop is up, and again when the part after
+`#` changes, so a second link pasted into the same tab opens too. The address is parsed in Ruby.
+`web/index.html` also has Open Graph tags, so a post that links to the page shows a title and the screenshot.
+
+Limits: a link Share makes is at most 16 KB (about 12 KB of program), the size of the copy channel, and
+an address of more than 48 KB is refused on arrival; messengers may cut links long before that. The
+program is not compressed. Characters RubyOS's font lacks draw as `?` in Code, but the bytes are kept
+and shared on unchanged. On the PC there is no page and so no address: Share says that it needs the browser.
+The share-link part of `pc.html` (the emulated PC) uses the same code but has not been tried.
+The tests are `ruby test/share_link_test.rb` and `node test/share_links.js build-wasm/site`.
 
 It needs a browser with JSPI and 64-bit memory (Chrome 137 or later; other browsers as they get both).
 `wasm/build.sh` builds it with Emscripten 4; then `python3 web/serve.py build-wasm/site 8000`.

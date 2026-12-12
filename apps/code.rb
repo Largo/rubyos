@@ -110,13 +110,14 @@ class CodeToolbar
   BUTTON_Y = (H - BUTTON_H) / 2
   LIST_W = 220
   LIST_TOP = BUTTON_Y + BUTTON_H + 6
-  LABELS = ['▶  Run', 'Save', 'Open  ▼', 'New'].freeze
-  WIDTHS = [84, 64, 84, 60].freeze
+  LABELS = ['▶  Run', 'Save', 'Open  ▼', 'New', 'Share'].freeze
+  WIDTHS = [84, 64, 84, 60, 68].freeze
   RUN = 0
   SAVE = 1
   OPEN = 2
   NEW = 3
-  HINT = 'F5 run   Ctrl+S save   Ctrl+F find'.freeze
+  SHARE = 4
+  HINT = 'F5 run   F8 share   Ctrl+S save   Ctrl+F find'.freeze
 
   def initialize
     @hot_button = -1
@@ -316,6 +317,23 @@ class Code < App
 
   def modified? = @buffer.version != @saved_version
 
+  # ---- share links (apps/share_link.rb) ----
+
+  # A program that came in a link. It is shown, not run and not saved: the
+  # name is one no file has, and nothing is written until the user saves.
+  def open_shared(name, text)
+    load_text(name, text)
+    @status = 'From a link: not run, not saved. Read it, then F5 runs it and Ctrl+S keeps it'
+    changed
+  end
+
+  # copies a link that opens this text in Code, for the visitor to pass on
+  def share
+    @status = ShareLink.copy(@file_name, @buffer.text)
+    RubyOS.wm.notify(@status)
+    changed
+  end
+
   # a window closed with changes saves them, as opening another file does
   def closed
     save if modified?
@@ -403,6 +421,8 @@ class Code < App
     line_before = @buffer.selected_lines[0]
     if event.name == 'f5'
       request_run
+    elsif event.name == 'f8'
+      share
     elsif @prompt.open? && @prompt.key?(event, @buffer)
       nil
     elsif event.ctrl
@@ -581,6 +601,7 @@ class Code < App
     when CodeToolbar::SAVE then save
     when CodeToolbar::OPEN then @toolbar.toggle_list(height)
     when CodeToolbar::NEW then new_buffer
+    when CodeToolbar::SHARE then share
     end
     changed
   end

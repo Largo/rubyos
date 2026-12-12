@@ -20,6 +20,7 @@ const DESKTOP_UP = 2;
 const KEY = 1;
 const MOUSE = 2;
 const CLIPBOARD = 3;
+const ADDRESS = 4;
 
 const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
@@ -276,17 +277,21 @@ function plainBytes(text) {
   return new TextEncoder().encode(plain).subarray(0, MAX_PASTE_BYTES);
 }
 
-// Puts text into RubyOS's clipboard and presses Ctrl+V, so the app in front pastes it.
-export function pasteText(text) {
-  const bytes = plainBytes(text);
-  sendEvent(CLIPBOARD << 24, 0);
+// A text for HostLink: an empty event of its kind, then the bytes, six in an event.
+function sendBytes(kind, bytes) {
+  sendEvent(kind << 24, 0);
   for (let start = 0; start < bytes.length; start += CLIPBOARD_BYTES) {
     const piece = [...bytes.subarray(start, start + CLIPBOARD_BYTES)];
     const count = piece.length;
     while (piece.length < CLIPBOARD_BYTES) piece.push(0);
-    sendEvent((CLIPBOARD << 24) | (count << 16) | (piece[0] << 8) | piece[1],
+    sendEvent((kind << 24) | (count << 16) | (piece[0] << 8) | piece[1],
       (piece[2] << 24) | (piece[3] << 16) | (piece[4] << 8) | piece[5]);
   }
+}
+
+// Puts text into RubyOS's clipboard and presses Ctrl+V, so the app in front pastes it.
+export function pasteText(text) {
+  sendBytes(CLIPBOARD, plainBytes(text));
   setShift(false);
   sendScancode(CONTROL, false);
   sendScancode(KEY_V, false);
@@ -306,8 +311,33 @@ function shareCopiedText() {
   copiesSeen = copies;
   // a copy of the bytes: the decoder takes no shared memory
   const bytes = new Uint8Array(memoryBuffer(), (mailbox + COPIED_TEXT) * 4, memory[mailbox + COPIED_BYTES]).slice();
-  navigator.clipboard?.writeText(new TextDecoder().decode(bytes)).catch(() => {});
+  const text = new TextDecoder().decode(bytes);
+  const written = navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'));
+  written.catch(() => showLinkInstead(text));
 }
+
+// --- share links: RubyOS reads ?app= and #code= from the page's address, and Code's
+// Share builds such an address; both are done in Ruby (apps/share_link.rb) ---
+
+const ADDRESS_END = 0xFF; // the count of the event after an address
+
+function tellAddress() {
+  sendBytes(ADDRESS, new TextEncoder().encode(location.href).subarray(0, MAX_PASTE_BYTES));
+  sendEvent((ADDRESS << 24) | (ADDRESS_END << 16), 0);
+}
+
+// When the browser refuses the clipboard, a share link RubyOS copied goes to the address bar.
+function showLinkInstead(text) {
+  if (!text.startsWith(`${location.href.split(/[?#]/)[0]}#code=`)) return;
+  history.replaceState(null, '', text);
+  showStatus('The browser did not allow writing the clipboard: the link is in the address bar.');
+  setTimeout(() => showStatus(''), 6000);
+}
+
+// someone opened another share link in this tab: only the part after # changed, so the page stays
+window.addEventListener('hashchange', () => {
+  if (desktopUp) tellAddress();
+});
 
 document.getElementById('paste')?.addEventListener('click', async () => {
   try {
@@ -344,6 +374,7 @@ function frame() {
   if (mailbox >= 0 && !desktopUp && words()[mailbox + STAGE] === DESKTOP_UP) {
     desktopUp = true;
     showStatus('');
+    tellAddress();
   }
   if (desktopUp) {
     drawScreen();

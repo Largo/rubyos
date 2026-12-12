@@ -18,6 +18,9 @@
 # more: count bytes of text for the clipboard (lib/clipboard.rb), first byte
 # highest. A count of 0 empties the clipboard, so a text arrives as one empty
 # event and then its bytes, six at a time.
+# An address event is ADDRESS << 24 and then the same: the address of the page
+# around us, which may hold a program or name an app (apps/share_link.rb). It
+# arrives like a clipboard text and ends with an event whose count is 0xFF.
 class HostLink
   SIGNATURE = 0x52624F53
   SLOTS = 256
@@ -30,6 +33,7 @@ class HostLink
   KEY = 1
   MOUSE = 2
   CLIPBOARD = 3
+  ADDRESS = 4
 
   def initialize(lfb, width, height)
     @base = lfb + (width * height * 4)
@@ -64,6 +68,7 @@ class HostLink
     when MOUSE
       mouse.move_to(data >> 16, data & 0xFFFF, (head >> 16) & 7, ((head >> 8) & 0xFF) - 128, head & 0xFF)
     when CLIPBOARD then receive_clipboard((head >> 16) & 0xFF, ((head & 0xFFFF) << 32) | data)
+    when ADDRESS then ShareLink.receive((head >> 16) & 0xFF, ((head & 0xFFFF) << 32) | data)
     end
   end
 
