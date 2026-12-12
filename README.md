@@ -174,7 +174,9 @@ every other I/O port.
 | Deep recursion | a guard page, then SystemStackError | the interpreter runs on a JSPI stack of its own, whose overflow the caller survives |
 
 Under the screen, "Paste from my clipboard" puts your clipboard's text into RubyOS's clipboard and
-pastes it into the app in front, and "Full screen" does what it says. A touch screen works as the mouse.
+pastes it into the app in front, and "Full screen" does what it says. What you copy in a RubyOS app
+(Ctrl+C in Code, Notes, Calculator or a text field) goes to your computer's clipboard too. A touch screen
+works as the mouse.
 The page address takes `?disk=new` to start over with a blank disk.
 
 It needs a browser with JSPI and 64-bit memory (Chrome 137 or later; other browsers as they get both).

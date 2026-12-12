@@ -8,7 +8,9 @@
 # Layout, in 32-bit words from the end of the screen:
 #   0 SIGNATURE   1 its complement   2 width   3 height   4 stage
 #   5 events written (by the host)   6 events read (by us)
-#   16.. the ring: SLOTS events of two words
+#   7 texts copied (by us)   8 the newest one's length in bytes
+#   16.. the ring: SLOTS events of two words, then COPIED_BYTES bytes for
+#   the text an app copied, which the host puts into its own clipboard
 # A key event is KEY << 24 | scancode (set 1), then 0. A mouse event is
 # MOUSE << 24 | buttons << 16 | (wheel + 128) << 8 | clicks, then x << 16 | y;
 # clicks is the host's count for a press (2: double click), 0 otherwise.
@@ -20,7 +22,9 @@ class HostLink
   SIGNATURE = 0x52624F53
   SLOTS = 256
   RING = 16 * 4
-  SIZE = RING + (SLOTS * 8)
+  COPIED_TEXT = RING + (SLOTS * 8)
+  COPIED_BYTES = 16 * 1024
+  SIZE = COPIED_TEXT + COPIED_BYTES
   BOOTING = 1
   DESKTOP_UP = 2
   KEY = 1
@@ -29,6 +33,7 @@ class HostLink
 
   def initialize(lfb, width, height)
     @base = lfb + (width * height * 4)
+    @copies_told = 0
     [SIGNATURE, SIGNATURE ^ 0xFFFFFFFF, width, height, BOOTING, 0, 0].each_with_index do |value, index|
       HW.hw_poke32(@base + (index * 4), value)
     end
@@ -40,6 +45,7 @@ class HostLink
 
   # hands the events the host wrote since the last poll to the drivers
   def poll(keyboard, mouse)
+    tell_copied_text
     written = HW.hw_peek32(@base + 20)
     read = HW.hw_peek32(@base + 24)
     return if read == written
@@ -63,10 +69,23 @@ class HostLink
 
   # count bytes of the host's clipboard, the first in the highest of the six bytes
   def receive_clipboard(count, six_bytes)
-    return Clipboard.text = +'' if count == 0
+    return Clipboard.take_from_host(+'') if count == 0
 
     count.times do |index|
       Clipboard.text << ((six_bytes >> (40 - (index * 8))) & 0xFF).chr
     end
+  end
+
+  # What an app copied since the last look, for the host's clipboard: the
+  # text first, then its length, then the count the host watches.
+  def tell_copied_text
+    return if Clipboard.copies == @copies_told
+
+    @copies_told = Clipboard.copies
+    text = Clipboard.text
+    length = [text.bytesize, COPIED_BYTES].min
+    length.times { |index| HW.hw_poke8(@base + COPIED_TEXT + index, text.getbyte(index)) }
+    HW.hw_poke32(@base + 32, length)
+    HW.hw_poke32(@base + 28, @copies_told & 0xFFFFFFFF)
   end
 end

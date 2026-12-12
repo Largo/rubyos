@@ -11,8 +11,9 @@ permissions:
   pages: write
   id-token: write
 
+# one run per branch: a pull request's run must not cancel a deploy of main
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
