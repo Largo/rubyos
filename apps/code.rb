@@ -256,8 +256,9 @@ class Code < App
     @status = 'Press F5 to run'
     @toolbar = CodeToolbar.new
     @selecting = false
-    @run_requested = false
-    @run_ready = false
+    @program = nil # the buffer as it runs: a task of its own
+    @run_name = ''
+    @output_stale = false
     @blink_start = 0
     @blink_on = true
     @full_redraw = true
@@ -318,54 +319,58 @@ class Code < App
   # a window closed with changes saves them, as opening another file does
   def closed
     save if modified?
+    @program&.stop
   end
 
   # ---- running the buffer ----
 
+  def running? = !@program.nil?
+
+  # The buffer runs as a task of its own (Program), on the text it has now:
+  # the editor stays usable, and the output pane fills while the program prints.
   def request_run
-    @run_requested = true
+    return if running?
+
+    @output.clear
+    @output.columns = [(width - (2 * MARGIN)) / @char_w, 20].max
+    @error_line = -1
+    @run_name = @file_name
+    @program = Program.new("Code: #{@run_name}", @buffer.text.dup, self).start
     @status = 'Running…  Ctrl+C stops it'
     changed
   end
 
-  # The run waits one frame so that "Running…" is on the screen while it runs.
   def tick
-    if @run_ready
-      @run_requested = false
-      @run_ready = false
-      run_buffer
-    end
+    finish_run if running?
     tick_blink
   end
 
-  def run_buffer
-    @output.clear
-    @output.columns = [(width - (2 * MARGIN)) / @char_w, 20].max
-    @error_line = -1
-    outcome = 'Ran'
-    previous_sink = RubyOS.stdout_sink
-    RubyOS.stdout_sink = self
-    started = Port.ticks
-    begin
-      result = Fluxpinel.run(@buffer.text)
-      RubyOS.wm.drain_stdout
-      @output.add("=> #{result.inspect}", Theme::GREEN)
-    rescue Interrupt => e # Ctrl+C: what the program printed so far stays
-      RubyOS.wm.drain_stdout
-      @output.add("Interrupt: #{e.message}", Theme::YELLOW)
-      outcome = 'Stopped'
-    # Not Exception itself, but everything user code can raise: a SyntaxError is a
-    # ScriptError, deep recursion a SystemStackError, `exit` a SystemExit. Any of
-    # them left uncaught would end the kernel.
-    rescue StandardError, ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
-      RubyOS.wm.drain_stdout
-      show_error(e.class.to_s, e.message)
-      outcome = 'Failed'
-    ensure
-      RubyOS.stdout_sink = previous_sink
-    end
-    @status = "#{outcome} #{@file_name} #{outcome == 'Stopped' ? 'after' : 'in'} #{(Port.ticks - started) * 10} ms"
+  def finish_run
+    program = @program
+    return if program.nil? || !program.done?
+
+    @program = nil
+    word = outcome(program)
+    @status = "#{word} #{@run_name} #{program.state == Program::FINISHED ? 'in' : 'after'} #{program.ticks * 10} ms"
     changed
+  end
+
+  # shows how the program ended, and answers it in a word for the status line
+  def outcome(program)
+    case program.state
+    when Program::FINISHED
+      @output.add("=> #{program.value}", Theme::GREEN)
+      'Ran'
+    when Program::STOPPED # Ctrl+C: what the program printed so far stays
+      @output.add("Interrupt: #{program.error_message}", Theme::YELLOW)
+      'Stopped'
+    when Program::KILLED
+      @output.add('The program\'s task was ended.', Theme::YELLOW)
+      'Killed'
+    else
+      show_error(program.error_class, program.error_message)
+      'Failed'
+    end
   end
 
   # the first line of the message in red; a SyntaxError adds the source around the error
@@ -381,9 +386,11 @@ class Code < App
     scroll_to_cursor
   end
 
-  # what puts printed while the buffer ran
+  # what puts printed, while the buffer runs: only the output pane is drawn again
   def write(text)
     @output.write(text)
+    @output_stale = true
+    invalidate
   end
 
   # ---- the keyboard ----
@@ -433,7 +440,7 @@ class Code < App
   def selection_key?(name)
     case name
     when 'a' then @buffer.select_all
-    when 'c' then copy
+    when 'c' then running? ? @program&.stop : copy
     when 'x' then cut
     when 'v' then @buffer.insert(Clipboard.text) unless Clipboard.empty?
     else return false
@@ -655,10 +662,9 @@ class Code < App
   end
 
   def draw(canvas)
-    @run_ready = @run_requested
     if @full_redraw || @toolbar.list_open?
       @full_redraw = false
-      @toolbar.draw(canvas, width, @file_name, modified?, @run_requested)
+      @toolbar.draw(canvas, width, @file_name, modified?, running?)
       @prompt.draw(canvas, TOOLBAR_H, width) if @prompt.open?
       draw_editor(canvas)
       draw_output(canvas) if output_h > 0
@@ -666,7 +672,9 @@ class Code < App
     else
       row = @buffer.cursor_line - @scroll_line
       draw_cursor_line(canvas, line_y(row)) if row >= 0 && row < visible_lines
+      draw_output(canvas) if @output_stale && output_h > 0
     end
+    @output_stale = false
   end
 
   # the line of the cursor alone, with its piece of the scrollbar

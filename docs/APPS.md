@@ -95,7 +95,8 @@ What users expect of every app:
   `storage` (a few words for a status bar), `unsaved?` ([DISK.md](DISK.md)).
 - `RubyOS.reboot` saves what is not on the disk yet, then resets the machine.
 - `RubyOS.sched.spawn('name') { ... Fiber.yield ... }`: a cooperative task.
-  Everything shares one CPU: a long loop in `tick` freezes the desktop.
+  Everything shares one CPU: a long loop in `tick` or in such a task freezes the desktop.
+  Only interpreted tasks are preempted (`Program`, below).
 - `Clock.hour`, `Clock.minute`, `Clock.year`, `Clock.date` etc. are local time: the hardware
   clock (UTC) plus `Clock.offset` minutes, which Settings sets. `Clock.label` is the time as the
   taskbar shows it (12 or 24 hours, with or without seconds). `Port.ticks` counts 10 ms.
@@ -118,12 +119,23 @@ What users expect of every app:
   `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
   to receive the output. The interpreter sees the compiled classes
   (`RubyOS`, `Canvas`, `Port`...).
-- `Fluxpinel.run(source)` is `eval` for a program the user wrote: Ctrl+C stops
-  it, and `Interrupt` (not a `StandardError`) is raised in the caller.
-  `Fluxpinel.run_line(session, line)` is the same for an irb session; the
-  reply then satisfies `Fluxpinel.stopped?(reply)`. Use these, not `eval`,
-  for anything that may loop. `RubyOS.wm.announce(text)` paints a message at
+- `Program.new(name, source, self).start` (`lib/program.rb`) runs a program the user wrote
+  as a task of its own: the timer takes the CPU from it every hundredth of a second or two, so
+  the desktop and your app go on. Use it for anything that may loop. What the program prints
+  reaches your `write(text)` while it runs, whatever `RubyOS.stdout_sink` is. In `tick`, ask
+  `program.done?`; then `program.state` is `Program::FINISHED` (`program.value` is the
+  inspected result), `STOPPED` (by `program.stop`, which is what Ctrl+C should call: the
+  program gets `Interrupt`), `FAILED` (`error_class`, `error_message`) or `KILLED` (its task
+  was ended). `program.ticks` is how long it ran. Call `program.stop` in `closed`.
+  `IrbLine.new(session, line, self).start` is the same for one line of an irb session
+  (`reply`, `session_closed`). Code and the Terminal show both in use.
+- `Fluxpinel.run(source)` is the older way: `eval` inside your own step, so the desktop
+  stands still until it returns. Ctrl+C stops it, and `Interrupt` (not a `StandardError`) is
+  raised in the caller. `Fluxpinel.run_line(session, line)` is the same for an irb session; the
+  reply then satisfies `Fluxpinel.stopped?(reply)`. `RubyOS.wm.announce(text)` paints a message at
   once, for code that holds the CPU and so gets no frame.
+- In an interpreted task, compiled code that has to wait may call `Fiber.yield` in a loop
+  (`RubyOS.sched.in_interpreted_task?` says whether it is in one; `Network#wait_for` does this).
 
 ## Drawing (`lib/gfx.rb`)
 

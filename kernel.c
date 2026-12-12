@@ -83,10 +83,11 @@ __attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #U
 /* ---- interrupts: only record the event; Ruby handles it ---- */
 static volatile u64 ticks; static volatile u8 keys[256]; static volatile u8 kr, kw;
 static volatile u8 mice[256]; static volatile u8 mr, mw;
-/* SIGALRM six times a second, once Ruby traps it. The runtime's handler only notes the signal; the trap's
-   block runs at the interpreter's next safe point, where it can stop a program (Scheduler#stop_requested?) */
+/* SIGALRM with every tick, a hundred times a second, once Ruby traps it. The runtime's handler only notes the signal; the trap's
+   block runs at the interpreter's next safe point, where it can stop a program (Scheduler#stop_requested?)
+   or take the CPU from it (Scheduler#preempt) */
 static void (*alarm_handler)(int);
-__attribute__((interrupt)) static void on_timer(struct iframe *f){ if (!(++ticks&15) && alarm_handler) alarm_handler(14); out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_timer(struct iframe *f){ ++ticks; if (alarm_handler) alarm_handler(14); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_mouse(struct iframe *f){ mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
 

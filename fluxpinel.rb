@@ -7,9 +7,20 @@ module Fluxpinel
   STOPPED = 'stopped with Ctrl+C'.freeze
 
   # Interpreted, so that its raise lands in the interpreted program. kernel.c
-  # delivers the timer as SIGALRM a few times a second, and the interpreter
-  # runs the block between two steps of the program.
-  STOP_TRAP = "trap('ALRM') { raise Interrupt, '#{STOPPED}' if RubyOS.sched.stop_requested? }".freeze
+  # delivers the timer as SIGALRM a hundred times a second, and the interpreter
+  # runs the block between two steps of the program: there the program is
+  # stopped (Ctrl+C), or gives the CPU to the other tasks (Scheduler#preempt).
+  STOP_TRAP = <<~RUBY.freeze
+    trap('ALRM') do
+      raise Interrupt, '#{STOPPED}' if RubyOS.sched.stop_requested?
+
+      RubyOS.sched.preempt
+    end
+  RUBY
+
+  # run and run_line interpret inside the caller's own step: the desktop
+  # stands still until they return. A Program (lib/program.rb) is a task of
+  # its own instead, and is what Code and the Terminal use.
 
   # eval, but Ctrl+C stops the program: it raises Interrupt in the caller
   def self.run(source)

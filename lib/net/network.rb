@@ -146,12 +146,17 @@ class Network
   end
 
   # For a program with nothing else to do, like a line typed at the prompt:
-  # keeps the network going until the operation is done. The desktop stands
-  # still meanwhile.
+  # waits until the operation is done. An interpreted task lets the others
+  # run meanwhile (the net task keeps the network going); elsewhere the
+  # network is kept going from here and the desktop stands still.
   def wait_for(operation)
     until operation.done?
-      poll
-      HW.hw_hlt
+      if RubyOS.sched.in_interpreted_task?
+        Fiber.yield
+      else
+        poll
+        HW.hw_hlt
+      end
     end
     operation
   end
