@@ -136,7 +136,7 @@ class WM
       press_window(win, x, y, button, double)
     else
       icon = icon_at(x, y)
-      RubyOS.launch(RubyOS.app_names[icon]) if icon >= 0 && double
+      RubyOS.launch(RubyOS.desktop_names[icon]) if icon >= 0 && double
     end
   end
 

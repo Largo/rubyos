@@ -31,7 +31,23 @@ class Welcome < App
 
   # for the system's start: shows the window unless the visitor has had it
   def self.greet
-    RubyOS.launch('Welcome') if Preferences.welcome
+    return unless Preferences.welcome
+
+    greeting = Welcome.new
+    RubyOS.wm.open(greeting)
+    @greeting = greeting
+  end
+
+  # From the window manager, before it opens a window: the Welcome that came
+  # by itself closes, so it is not in the way of what the visitor asked for.
+  # It comes again at the next start. One opened from the start menu stays.
+  def self.step_aside
+    greeting = @greeting
+    return unless greeting
+
+    @greeting = nil
+    wm = RubyOS.wm
+    wm.close(greeting.window) if wm.windows.include?(greeting.window)
   end
 
   def labels = ['Take the tour', 'Not now', Preferences.welcome ? 'Don’t show again' : 'Show at startup']

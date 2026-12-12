@@ -82,6 +82,7 @@ class WM
   end
 
   def open(app)
+    Welcome.step_aside # the greeting makes room: the new window goes where it would without it
     cw, ch = app.initial_size
     win = Window.new(app, new_window_left(cw), new_window_top(ch), cw, ch)
     app.window = win

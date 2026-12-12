@@ -30,6 +30,9 @@ module Apps
   NAMES = ['Terminal', 'Code', 'Files', 'Music', 'Calculator', 'System Monitor', 'Clock', 'Paint',
            'Notes', 'Gem Miner', 'Ruby Run', 'Weather', 'Settings', 'About', 'Welcome'].freeze
 
+  # the apps with an icon on the desktop; Welcome is in the start menu only
+  ON_DESKTOP = NAMES.reject { |name| name == 'Welcome' }.freeze
+
   def self.make(name)
     case name
     when 'Terminal' then Terminal.new

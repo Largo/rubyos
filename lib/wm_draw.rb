@@ -182,7 +182,7 @@ class WM
 
   # ---- desktop icons ----
   def draw_icons(back)
-    RubyOS.app_names.each_with_index do |name, index|
+    RubyOS.desktop_names.each_with_index do |name, index|
       tile = icon_tile(index)
       next if hidden?(tile, 0)
 

@@ -208,10 +208,10 @@ class WM
   end
 
   # where the desktop is free of icons
-  def icons_right = icon_tile(RubyOS.app_names.size - 1).right + 8
+  def icons_right = icon_tile(RubyOS.desktop_names.size - 1).right + 8
 
   def icon_at(x, y)
-    RubyOS.app_names.size.times do |index|
+    RubyOS.desktop_names.size.times do |index|
       tile = icon_tile(index)
       return index if x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom
     end

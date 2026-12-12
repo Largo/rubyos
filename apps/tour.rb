@@ -9,6 +9,7 @@
 class Tour
   SECOND = 100 # timer ticks
   TYPE_TICKS = 4 # between two typed characters
+  GRACE_TICKS = 50 # a second click on the button that started the tour does not end it
   HINT = 'any key or click ends the tour'.freeze
   ENDED = 'The tour has ended. Welcome, in the start menu, starts it again.'.freeze
 
@@ -42,7 +43,7 @@ class Tour
   def self.visitor_took_over?
     # a tour whose task was ended (System Monitor) still has its caption up
     RubyOS.wm.hide_caption unless running?
-    return false unless running?
+    return false unless running? && @current.past_grace?
 
     stop
     Serial.log 'tour: ended by the visitor'
@@ -55,9 +56,11 @@ class Tour
   def initialize
     @stopped = false
     @finished = false
+    @started = Port.ticks
   end
 
   def running? = !@stopped && !@finished
+  def past_grace? = Port.ticks - @started > GRACE_TICKS
 
   def stop
     @stopped = true

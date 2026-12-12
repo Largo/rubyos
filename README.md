@@ -33,7 +33,17 @@ mouse pointer. Double-click an icon or use the start menu.
 | Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
 | Weather | The weather of a place, fetched from wttr.in over RubyOS's own network card driver and TCP/IP stack, with pictures drawn in Ruby ([docs/NETWORK.md](docs/NETWORK.md)) |
 | Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
-| About | The version, what is Ruby and what is not, memory, credits |
+| About | The version, what is Ruby and what is not, memory, credits, and a button that starts the tour |
+| Welcome | In the start menu, not on the desktop: what RubyOS is, and the way into the tour |
+
+**The first start.** Until you say otherwise, a Welcome window opens when the system starts and offers a
+tour of about a minute. The tour is a short Ruby script (`apps/tour_script.rb`) run by a task of the
+scheduler: it shows a plasma computed pixel by pixel, starts a tune in Music, types a program into Code
+and runs it with F5, and asks the running kernel for its tasks at irb, with a caption at the bottom of the
+screen that says what you see. Any key or click of yours ends it, and the windows it opened stay yours.
+"Take the tour" and "Don’t show again" are remembered in the file `settings` (`welcome=no`); Welcome in
+the start menu, or the button in About (or T there), starts the tour again. Opening any app closes a
+Welcome window that came by itself.
 
 Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
 every text field share one clipboard.
@@ -89,6 +99,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
+| `apps/welcome.rb`, `apps/tour.rb`, `apps/tour_script.rb`, `apps/tour_demo.rb`, `lib/wm_caption.rb` | The Welcome window, the tour's words (`say`, `show`, `type`, `press`, `wait`), its steps, its plasma, and the caption |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 | `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
 
@@ -228,6 +239,11 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
   them (CORS) answer, and `ntp` gets the time of your own computer. More in
   [docs/NETWORK.md](docs/NETWORK.md).
+- The tour types its keys straight into the apps it opened, at a fixed pace by the clock: it does not
+  check what the apps answered, and its irb and F5 steps hold the desktop for a moment like any
+  interpreted code. It fetches nothing from the network. Without a disk (or in a private browser window)
+  "Don’t show again" lasts until the reboot. In the browser the tune is heard because the click or key
+  that started the tour also unlocked the page's sound; the plasma draws coarser cells on a slow machine.
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
   the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.

@@ -48,6 +48,7 @@ module RubyOS
   end
 
   def self.app_names = Apps::NAMES
+  def self.desktop_names = Apps::ON_DESKTOP
 
   # one instance of each app, for its icon and title
   def self.sample(name)
