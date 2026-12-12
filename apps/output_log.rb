@@ -44,6 +44,8 @@ class OutputLog
 
   # what puts or print wrote: a piece without a newline stays open for the next
   def write(text)
+    return if text.empty?
+
     text.split("\n", -1).each_with_index do |part, index|
       if index == 0 && @open && !@lines.empty?
         @lines[-1] = @lines[-1] + part

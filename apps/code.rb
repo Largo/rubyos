@@ -46,7 +46,7 @@ class Code < App
 
   def initialize
     super
-    @char_w = Gfx.font(Gfx::MONO).metrics[Gfx.glyph(77) * 6]
+    @char_w = Gfx.font(Gfx::MONO).metrics[Gfx.glyph(77) * 6] # the advance of 'M'; MONO is fixed width
     @buffer = TextBuffer.new('')
     @file_name = 'untitled.rb'
     @ruby = true # Ruby is colored, other text is not
@@ -155,7 +155,10 @@ class Code < App
       result = Fluxpinel.eval(@buffer.text)
       RubyOS.wm.drain_stdout
       @output.add("=> #{result.inspect}", Theme::GREEN)
-    rescue StandardError, ScriptError => e # a SyntaxError is a ScriptError
+    # Not Exception itself, but everything user code can raise: a SyntaxError is a
+    # ScriptError, deep recursion a SystemStackError, `exit` a SystemExit. Any of
+    # them left uncaught would end the kernel.
+    rescue StandardError, ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
       RubyOS.wm.drain_stdout
       show_error(e.class.to_s, e.message)
       failed = true
@@ -174,8 +177,8 @@ class Code < App
     found = message.match(/\(eval\):(\d+)/)
     return unless found
 
-    @error_line = found[1].to_i - 1
-    @buffer.move_to(@error_line, @buffer.line(@error_line.clamp(0, @buffer.line_count - 1)).length)
+    @error_line = (found[1].to_i - 1).clamp(0, @buffer.line_count - 1)
+    @buffer.move_to(@error_line, @buffer.line(@error_line).length)
     scroll_to_cursor
   end
 
@@ -312,7 +315,7 @@ class Code < App
   def press_file_list(x, y)
     index = file_at(x, y)
     if index >= 0
-      open_file(listed_files[index])
+      open_file(shown_files[index])
     else
       @files_open = false
     end
@@ -389,9 +392,17 @@ class Code < App
     -1
   end
 
+  def file_list_top = button_y + BUTTON_H + 6
+
+  # the files that fit in the list above the bottom of the window
+  def shown_files
+    fitting = [(height - file_list_top - MARGIN - 12) / ITEM_H, 1].max
+    listed_files.first(fitting)
+  end
+
   def file_list_rect
-    count = [listed_files.size, 1].max
-    [button_x(OPEN), button_y + BUTTON_H + 6, 220, (count * ITEM_H) + 12]
+    count = [shown_files.size, 1].max
+    [button_x(OPEN), file_list_top, 220, (count * ITEM_H) + 12]
   end
 
   def file_at(x, y)
@@ -399,7 +410,7 @@ class Code < App
     return -1 if x < left || x >= left + list_w || y < top + 6 || y >= top + list_h - 6
 
     index = (y - top - 6) / ITEM_H
-    index < listed_files.size ? index : -1
+    index < shown_files.size ? index : -1
   end
 
   # keeps the cursor on the screen, scrolling down, up, left or right
@@ -422,7 +433,8 @@ class Code < App
   # A blink only redraws the cursor line; everything else redraws all.
   def tick_blink
     focused = RubyOS.wm.focused == window
-    blink_on = focused && ((Port.ticks - @blink_start) / BLINK_TICKS).even?
+    # the open file list covers the editor: the cursor stays lit instead of redrawing it all
+    blink_on = focused && (@files_open || ((Port.ticks - @blink_start) / BLINK_TICKS).even?)
     if focused != @focused
       @focused = focused
       changed
@@ -434,6 +446,7 @@ class Code < App
   end
 
   def resized(_width, _height)
+    @scroll_line = @scroll_line.clamp(0, max_scroll)
     scroll_to_cursor
     changed
   end
@@ -527,7 +540,9 @@ class Code < App
     return if first == last
 
     left = text_left + ((first - @scroll_column) * @char_w)
-    canvas.fill(left, y, (last - first) * @char_w, LINE_H, Theme::SELECTION) if left + 1 > 0
+    right = text_left + ((last - @scroll_column) * @char_w)
+    left = [left, gutter_width].max # a selection that starts left of the view
+    canvas.fill(left, y, right - left, LINE_H, Theme::SELECTION)
   end
 
   # the text in its colors; plain text between the tokens
@@ -583,7 +598,7 @@ class Code < App
     canvas.shadow(left, top, list_w, list_h, 10, 12, 90)
     canvas.rrect(left, top, list_w, list_h, 10, 0xFF2C2F3C)
     canvas.rrect_line(left, top, list_w, list_h, 10, Theme::BORDER)
-    names = listed_files
+    names = shown_files
     canvas.text(left + 16, top + 13, 'No files', Theme::DIM, Gfx::UI) if names.empty?
     names.each_with_index do |name, index|
       y = top + 6 + (index * ITEM_H)

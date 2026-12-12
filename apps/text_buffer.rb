@@ -211,12 +211,13 @@ class TextBuffer
 
   # Shift+Tab: the cursor line one level to the left
   def outdent
-    remember('outdent')
     removed = [indentation(current_line), INDENT.length].min
     return if removed == 0
 
+    remember('outdent')
     @lines[@cursor_line] = from(current_line, removed)
     @cursor_column = [@cursor_column - removed, 0].max
+    @goal_column = @cursor_column
     changed
   end
 
