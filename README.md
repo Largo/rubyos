@@ -52,7 +52,7 @@ task and not the system.
 
 ## What is Ruby and what isn't
 
-About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
+About 9,800 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
 
 | Files | What they do |
 |-------|--------------|
@@ -141,6 +141,8 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 - Files live in memory and are lost on reboot. There is no disk or network driver.
 - The clock, the timer and the alarm use the hardware clock, which keeps UTC; there are no time zones.
   The timer and the alarm show a notification and make no sound.
+- The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
+  the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.
 - System Monitor's CPU share per task counts 10 ms timer ticks, so short steps are under-counted, and
   all windows are one task (`desktop`).
 - Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows

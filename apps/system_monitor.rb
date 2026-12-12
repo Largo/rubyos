@@ -242,7 +242,7 @@ class SystemMonitor < App
     used_mb = memory_used >> 20
     total_mb = memory_total >> 20
     figures = [
-      ["#{used_mb} MB", "of #{total_mb} MB, in mapped pages"],
+      ["#{used_mb} MB", "of #{total_mb} MB mapped"],
       ["#{@busy_percent}%", "#{@fps} frames/s"],
       [uptime_text, 'since boot'],
       ["#{GC.count} runs", "#{HW.hw_stat(2)} page faults"]
