@@ -13,9 +13,9 @@ class Music < App
   ROW_H = 52
   ART = 176
   BARS = 28
+  BAR_GAP = 4
   VISUALIZER_SAMPLES = 512
   REDRAW_TICKS = 8 # 100 ticks a second
-  BUFFERS_PER_STEP = 6 # at most this many rendered per scheduler step, so the desktop stays smooth
   COMPACT_W = 600 # narrower than this, the playlist is hidden
   VOLUME_W = 100
   SKIP_BACK_SECONDS = 3 # ⏮ restarts the song when it played longer than this
@@ -39,7 +39,7 @@ class Music < App
     @levels = Array.new(BARS, 0)
     @samples = []
     @wave = []
-    @covers = []
+    @covers = {}
   end
 
   # ---- the sound ----
@@ -87,11 +87,11 @@ class Music < App
   end
 
   def feed_sound_card
-    fed = 0
-    while fed < BUFFERS_PER_STEP && driver.wants_samples? && !synth.finished?
+    # The task may get only one step per desktop frame, and a frame can
+    # take half a second under emulation: fill the whole lead each time.
+    while driver.wants_samples? && !synth.finished?
       synth.render(@samples, @samples.size)
       driver.submit(@samples)
-      fed += 1
     end
     driver.flush_start if synth.finished?
   end
@@ -321,21 +321,41 @@ class Music < App
 
   # ---- drawing ----
 
+  # The parts that change while a song plays are drawn on a copy of the
+  # rest (the backdrop): its shadows and rounded corners are too slow to
+  # paint a dozen times a second under emulation.
   def draw(canvas)
-    canvas.clear(Theme::WINDOW)
-    draw_cover(canvas)
-    draw_song_info(canvas)
-    draw_visualizer(canvas)
+    canvas.draw(backdrop, 0, 0)
+    draw_visualizer_bars(canvas)
     draw_progress(canvas)
     draw_controls(canvas)
     draw_volume(canvas) if volume_shown?
+  end
+
+  # what the backdrop shows; it is painted again when this changes
+  def backdrop_state = "#{width}x#{height} #{@song_index} #{@playing} #{@hot_row}"
+
+  def backdrop
+    state = backdrop_state
+    return @backdrop if @backdrop && @backdrop_state == state
+
+    @backdrop_state = state
+    @backdrop = Canvas.new(width, height, Theme::WINDOW)
+    paint_backdrop(@backdrop)
+    @backdrop
+  end
+
+  def paint_backdrop(canvas)
+    draw_cover(canvas)
+    draw_song_info(canvas)
+    canvas.rrect(*visualizer_rect, 10, Theme::PANEL) if visualizer_fits?
     draw_playlist(canvas) unless compact?
   end
 
-  # the song's cover: its two colors, soft rings and a note, drawn once
+  # the song's cover: its two colors, soft rings and a note, painted the
+  # first time the song is shown (each takes most of a second under emulation)
   def cover(index)
-    @covers = Songs.all.map { |entry| paint_cover(entry.colors) } if @covers.empty?
-    @covers[index]
+    @covers[index] ||= paint_cover(Songs.all[index].colors)
   end
 
   def paint_cover(colors)
@@ -377,21 +397,21 @@ class Music < App
     c.text(x + 16, y, driver.description, present ? Theme::DIM : Theme::YELLOW, Gfx::SMALL)
   end
 
-  def draw_visualizer(c)
-    x, y, w, h = visualizer_rect
-    gap = 4
-    bar_w = (w - 32 - (gap * (BARS - 1))) / BARS
-    return if h < 48 || bar_w < 2 # the window is too small for it
+  def bar_w = (visualizer_rect[2] - 32 - (BAR_GAP * (BARS - 1))) / BARS
+  def visualizer_fits? = visualizer_rect[3] >= 48 && bar_w >= 2
 
-    c.rrect(x, y, w, h, 10, Theme::PANEL)
-    left = x + ((w - (bar_w * BARS) - (gap * (BARS - 1))) / 2)
+  def draw_visualizer_bars(c)
+    return unless visualizer_fits?
+
+    x, y, w, h = visualizer_rect
+    left = x + ((w - (bar_w * BARS) - (BAR_GAP * (BARS - 1))) / 2)
     floor = y + h - 14
     tallest = h - 28
     colors = song.colors
     BARS.times do |band|
       bar_h = [tallest * @levels[band] / 1000, 4].max
       color = Gfx.mix(colors[0], colors[1], band.to_f / (BARS - 1))
-      c.rrect(left + (band * (bar_w + gap)), floor - bar_h, bar_w, bar_h, 3, color)
+      c.rrect(left + (band * (bar_w + BAR_GAP)), floor - bar_h, bar_w, bar_h, 3, color)
     end
   end
 
