@@ -127,6 +127,8 @@ class RubyFS
     plan_layout(blocks_on_disk)
     return unless large_enough?
 
+    @saving = false # a save under way belongs to the old volume
+    @save_text = ''
     write_empty_volume
     @state = READY
   end

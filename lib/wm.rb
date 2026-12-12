@@ -86,6 +86,7 @@ class WM
     RubyOS.stdout_sink = nil if RubyOS.stdout_sink == win.app
     damage_window(win)
     focus_topmost if @focus == win
+    win.app.tick # its last one for now: a game sees that it lost the focus and pauses
     damage_taskbar
   end
 
@@ -197,6 +198,7 @@ class WM
       @toasts.shift
       @toast_until.shift
     end
+    damage_toasts # the ones left moved up
   end
 
   # an app whose title changed gets its title bar and taskbar button drawn again

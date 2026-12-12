@@ -421,10 +421,13 @@ class Terminal < App
   def run_file(name)
     source = file_text(name)
     started = Port.ticks
-    result = Fluxpinel.eval(source)
+    result = Fluxpinel.run(source)
     RubyOS.wm.drain_stdout
     puts_line("=> #{result.inspect}", Theme::GREEN)
     puts_line("ran #{name} in #{(Port.ticks - started) * 10} ms", Theme::DIM)
+  rescue Interrupt => e # Ctrl+C
+    RubyOS.wm.drain_stdout
+    puts_line("^C  Interrupt: #{e.message}", Theme::YELLOW)
   # everything user code can raise; left uncaught, any of them would end the kernel
   rescue ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
     RubyOS.wm.drain_stdout

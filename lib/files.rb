@@ -31,7 +31,8 @@ class FileStore
   # ---- what the apps use ----
 
   def [](name) = @files[name]
-  def read(name) = @files.fetch(name)
+  # '' for a file that is not there (any more): another app may have deleted it
+  def read(name) = @files[name] || ''
   def names = @files.keys.sort
   def exist?(name) = @files.key?(name)
 

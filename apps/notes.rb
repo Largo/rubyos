@@ -46,9 +46,14 @@ class Notes < App
     @selecting = false
     @hot_item = -1
     @hot_button = ''
+    refresh_list
+  end
+
+  # Not in initialize: the desktop makes an app just to draw its icon, and that must not write a file.
+  def open_first_note
     RubyOS.files["#{FILE_PREFIX}1"] = WELCOME.dup if all_names.empty?
     refresh_list
-    open_note(@names[0])
+    open_note(@names[0]) unless @names.empty?
   end
 
   # ---- the notes: files named note-N ----
@@ -136,6 +141,7 @@ class Notes < App
   def closed = leave_note
 
   def tick
+    open_first_note if @file_name.empty? && @query.empty?
     save if modified? && Port.ticks >= @save_at
   end
 
@@ -302,10 +308,15 @@ class Notes < App
     item < @names.size ? item : -1
   end
 
+  # a narrow window has no room for it beside the list
+  def delete_button? = width >= LIST_W + DELETE_W + (2 * MARGIN)
+
   # 'new', 'delete' or '' for no button
   def button_at(x, y)
     return 'new' if x >= MARGIN && x < LIST_W - MARGIN && y >= NEW_BUTTON_TOP && y < NEW_BUTTON_TOP + BUTTON_H
-    return 'delete' if x >= width - MARGIN - DELETE_W && x < width - MARGIN && y >= 7 && y < 7 + BUTTON_H
+
+    delete_x = width - MARGIN - DELETE_W
+    return 'delete' if delete_button? && x >= delete_x && x < delete_x + DELETE_W && y >= 7 && y < 7 + BUTTON_H
 
     ''
   end
@@ -395,6 +406,8 @@ class Notes < App
     canvas.clip(LIST_W, 0, width - LIST_W - DELETE_W - (2 * MARGIN) - 70, HEADER_H)
     canvas.text(text_left, 13, heading, INK, Gfx::BOLD)
     canvas.noclip
+    return unless delete_button?
+
     delete_x = width - MARGIN - DELETE_W
     canvas.rrect(delete_x, 7, DELETE_W, BUTTON_H, 7, @hot_button == 'delete' ? 0x40000000 : 0x20000000)
     canvas.text_center(delete_x, 7, DELETE_W, BUTTON_H, 'Delete', INK)

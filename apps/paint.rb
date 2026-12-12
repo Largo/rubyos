@@ -43,7 +43,7 @@ class Paint < App
     @color = PALETTE[0]
     @custom_color = 0xFF2DD4BF # the last swatch: what the color picker mixed
     @undo = []
-    @name = TextField.new('drawing.paint', 28)
+    @name = TextField.new(unused_name, 28)
     @editing_name = false
     @files = DropList.new('No pictures saved yet')
     @picker = ColorPicker.new
@@ -509,6 +509,17 @@ class Paint < App
   end
 
   # ---- files ----
+
+  # a name no saved picture has: a new drawing must not replace an old one
+  def unused_name
+    name = 'drawing.paint'
+    number = 2
+    while RubyOS.files.exist?(name)
+      name = "drawing-#{number}.paint"
+      number += 1
+    end
+    name
+  end
 
   def save_file
     commit_text

@@ -80,7 +80,10 @@ class Scheduler
     @next_pid - 1
   end
 
-  def kill(pid) = @tasks.reject! { |t| t.pid == pid }
+  # the desktop draws everything and the disk task saves the files: they stay
+  SYSTEM_TASKS = %w[desktop disk].freeze
+
+  def kill(pid) = @tasks.reject! { |t| t.pid == pid && !SYSTEM_TASKS.include?(t.name) }
 
   # around a program the interpreter runs for an app (Fluxpinel.run)
   def enter_interpreter

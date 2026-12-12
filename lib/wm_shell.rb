@@ -76,6 +76,7 @@ class WM
       end
       @shown_desktop = visible
       @focus = nil
+      visible.each { |win| win.app.tick } # their last one for now: a game pauses
     end
     damage_all
   end
@@ -155,7 +156,7 @@ class WM
     case event.name
     when 'esc', 'super' then toggle_menu
     when 'down' then hover_menu((@menu_hot + 1) % menu_items)
-    when 'up' then hover_menu((@menu_hot < 0 ? menu_items : @menu_hot + menu_items) - 1)
+    when 'up' then hover_menu(((@menu_hot < 0 ? 0 : @menu_hot) + menu_items - 1) % menu_items)
     when 'home' then hover_menu(0)
     when 'end' then hover_menu(menu_items - 1)
     when 'enter' then menu_enter
@@ -191,7 +192,7 @@ class WM
   def menu_action(index)
     if index < RubyOS.app_names.size
       RubyOS.launch(RubyOS.app_names[index])
-    else
+    elsif index == menu_items - 1
       RubyOS.reboot
     end
   end

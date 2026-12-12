@@ -17,7 +17,10 @@ class WM
   end
 
   # the taskbar and the start button show the accent color: draw them again
-  def accent_changed = damage_all
+  def accent_changed
+    @windows.each { |win| win.dirty = true }
+    damage_all
+  end
 
   def menu_columns = (RubyOS.app_names.size + MENU_ROWS - 1) / MENU_ROWS
   def menu_rows = [RubyOS.app_names.size, MENU_ROWS].min

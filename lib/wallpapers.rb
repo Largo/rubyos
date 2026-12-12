@@ -118,9 +118,9 @@ module Wallpapers
       return
     end
     @job = WallpaperJob.new(design(name), RubyOS.wm.w, RubyOS.wm.h)
-    return if @painting
+    # by name, not by a flag: the task may have been ended from outside
+    return if RubyOS.sched.tasks.any? { |task| task.name == 'wallpaper' }
 
-    @painting = true
     RubyOS.sched.spawn('wallpaper') { paint_task }
   end
 
@@ -136,7 +136,6 @@ module Wallpapers
       end
       Fiber.yield
     end
-    @painting = false
   end
 
   # a small picture of the wallpaper for Settings

@@ -409,7 +409,7 @@ class SystemMonitor < App
 
   # the desktop task draws everything: ending it would freeze the screen
   def can_end_selected?
-    @tasks.any? { |task| task.pid == @selected_pid && task.name != 'desktop' }
+    @tasks.any? { |task| task.pid == @selected_pid && !Scheduler::SYSTEM_TASKS.include?(task.name) }
   end
 
   def task_row_at(x, y)

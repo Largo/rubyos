@@ -63,6 +63,7 @@ module RubyOS
 
   # saves what the disk does not have yet, then has the keyboard controller reset the CPU
   def self.reboot
+    @wm.windows.each { |win| win.app.closed } # apps save what they hold
     @files.flush
     HW.hw_outb(0x64, 0xFE)
   end

@@ -234,6 +234,9 @@ class WM
     if @snap == SNAP_TOP
       win.toggle_maximize(@w, @h) unless win.maximized?
     else
+      # the place to come back to is on the screen, not where the pointer dragged it
+      win.x = win.x.clamp(0, [@w - win.w, 0].max)
+      win.y = win.y.clamp(0, [bar_top - win.h, 0].max)
       win.dock(place.left, place.top, place.width, place.height)
     end
     @snap = SNAP_NONE

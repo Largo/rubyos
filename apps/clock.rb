@@ -194,8 +194,10 @@ class ClockApp < App
     canvas.circle(center_x.to_i, center_y.to_i, 2, Theme::WINDOW)
   end
 
+  def zone_label = Clock.offset == 0 ? 'UTC' : Clock.zone_name
+
   def draw_time_below(canvas, y, hour, minute, second)
-    time = format('%02d:%02d:%02d UTC', hour, minute, second)
+    time = format('%02d:%02d:%02d %s', hour, minute, second, zone_label)
     canvas.text_center(0, y, width, 30, time, Theme::TEXT, Gfx::TITLE)
     date = UI.ellipsis(canvas, date_text, width - (2 * MARGIN))
     canvas.text_center(0, y + 32, width, 20, date, Theme::DIM, Gfx::UI)
@@ -206,7 +208,7 @@ class ClockApp < App
     y = CONTENT_TOP - 4
     after = canvas.text(x, y, format('%02d:%02d', hour, minute), Theme::TEXT, Gfx::HUGE)
     after = canvas.text(after + 4, y + 26, format('%02d', second), Theme::DIM, Gfx::TITLE)
-    canvas.text(after + 8, y + 34, Clock.offset == 0 ? 'UTC' : Clock.zone_name, Theme::FAINT, Gfx::SMALL)
+    canvas.text(after + 8, y + 34, zone_label, Theme::FAINT, Gfx::SMALL)
     canvas.text(x, y + 76, date_text, Theme::DIM, Gfx::UI)
   end
 
@@ -330,7 +332,7 @@ class ClockApp < App
   def draw_alarm(canvas)
     draw_figures(canvas, figures_y, format('%02d:%02d', @alarm.hour, @alarm.minute))
     state = @alarm.on? ? "On: rings in #{@alarm.time_left_text}" : 'Off'
-    canvas.text_center(0, figures_y + 70, width, 20, "#{state}  •  UTC, as the clock", Theme::DIM, Gfx::UI)
+    canvas.text_center(0, figures_y + 70, width, 20, "#{state}  •  #{zone_label}, as the clock", Theme::DIM, Gfx::UI)
   end
 
   def alarm_buttons
