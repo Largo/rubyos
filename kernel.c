@@ -83,7 +83,10 @@ __attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #U
 /* ---- interrupts: only record the event; Ruby handles it ---- */
 static volatile u64 ticks; static volatile u8 keys[256]; static volatile u8 kr, kw;
 static volatile u8 mice[256]; static volatile u8 mr, mw;
-__attribute__((interrupt)) static void on_timer(struct iframe *f){ ticks++; out8(0x20,0x20); }
+/* SIGALRM six times a second, once Ruby traps it. The runtime's handler only notes the signal; the trap's
+   block runs at the interpreter's next safe point, where it can stop a program (Scheduler#stop_requested?) */
+static void (*alarm_handler)(int);
+__attribute__((interrupt)) static void on_timer(struct iframe *f){ if (!(++ticks&15) && alarm_handler) alarm_handler(14); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_mouse(struct iframe *f){ mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
 
@@ -108,7 +111,9 @@ long syscall_c(long a, long b, long c, long d, long e, long f, long nr){
   case SYS_arch_prctl: if (a==0x1002) { wrmsr(0xC0000100,b); return 0; } return -22;
   case SYS_clock_gettime: ((u64*)b)[0]=ticks/100; ((u64*)b)[1]=(ticks%100)*10000000; return 0;
   case SYS_prlimit64: if (d) { ((u64*)d)[0]=8<<20; ((u64*)d)[1]=8<<20; } return 0;
-  case SYS_rt_sigaction: if (b && a==11) segv_handler=*(void**)b>(void*)1 ? *(void**)b : 0; if (c) for(int i=0;i<4;i++) ((u64*)c)[i]=0; return 0;
+  case SYS_rt_sigaction: if (b && a==11) segv_handler=*(void**)b>(void*)1 ? *(void**)b : 0;
+    if (b && a==14) alarm_handler=*(void**)b>(void*)1 ? *(void**)b : 0;
+    if (c) for(int i=0;i<4;i++) ((u64*)c)[i]=0; return 0;
   case SYS_mprotect: protect(a,b,c); return 0;
   case SYS_sigaltstack: if (a) alt_sp=(((u64*)a)[0]+((u64*)a)[2])&~15UL; return 0;
   case SYS_mremap: return -12;                  /* musl copies instead */

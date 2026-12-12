@@ -48,6 +48,7 @@ class Keyboard
     @caps = false
     @ext = false
     @fed = []
+    @waiting = []
   end
 
   # a scancode from elsewhere than the PS/2 port (see HostLink)
@@ -57,13 +58,32 @@ class Keyboard
 
   # the key presses since the last poll
   def poll
-    out = []
-    while (code = HW.hw_key) >= 0
-      scancode(code, out)
-    end
-    @fed.each { |code| scancode(code, out) }
-    @fed = []
+    decode_pending
+    out = @waiting
+    @waiting = []
     out
+  end
+
+  # Was Ctrl+C pressed since the last poll? Takes that key press; the others
+  # wait for the next poll. For a running program that nobody else can stop.
+  def interrupt_pressed?
+    decode_pending
+    at = 0
+    at += 1 while at < @waiting.size && !interrupt_key?(@waiting[at])
+    return false if at == @waiting.size
+
+    @waiting.delete_at(at)
+    true
+  end
+
+  def interrupt_key?(event) = event.ctrl && event.name == 'c'
+
+  def decode_pending
+    while (code = HW.hw_key) >= 0
+      scancode(code, @waiting)
+    end
+    @fed.each { |code| scancode(code, @waiting) }
+    @fed = []
   end
 
   # one byte of scancode set 1; a completed key press goes to out
