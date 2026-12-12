@@ -20,16 +20,41 @@ mouse pointer. Double-click an icon or use the start menu.
 
 | App | What it does |
 |-----|--------------|
-| Terminal | A shell (`help` lists the commands) and `irb` on the running kernel |
-| Code | A Ruby editor with syntax highlighting, auto-indent, undo and a clipboard. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
-| Files | Lists, opens, renames and deletes files; `.rb` files open in Code |
-| Music | A player for five public-domain tunes, played by a synthesizer and an AC97 sound card driver, both in Ruby |
-| Calculator | With operator precedence and parentheses, by its own parser |
-| System Monitor | Memory, a CPU-busy estimate, tasks (with End task) and PCI devices |
-| Clock | An analog clock, a calendar, a stopwatch and a timer |
-| Paint | Brush, line, rectangle, ellipse, flood fill, eraser, undo; saves to Files |
+| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `irb` is a prompt on the running kernel |
+| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
+| Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
+| Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
+| Calculator | With operator precedence, parentheses and percent as on a pocket calculator (200 + 10 % = 220), by its own parser; a history of results to use again |
+| System Monitor | Memory, a CPU-busy estimate, tasks with their CPU share (and End task), PCI devices and the kernel log |
+| Clock | An analog clock, a calendar, a stopwatch, a timer with presets and an alarm |
+| Paint | Brush, line, rectangle, ellipse, text, flood fill, eraser, undo, a color mixer; saves to Files |
+| Notes | Sticky notes: a list with search on the left, the note on the right; saved by itself as `note-N` files |
+| Gem Miner | A game: dig out the rock without striking a hidden ruby. Three sizes, mouse or keyboard, best times |
+| Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
+| Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
+| About | The version, what is Ruby and what is not, memory, credits |
 
-Keys for the window manager: Alt+Tab switches windows and Ctrl+W closes one.
+Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
+every text field share one clipboard.
+
+Windows: drag a title bar to the left or right edge of the screen and the window takes that half,
+to the top edge and it fills the screen; drag it away and it has its old size again. The strip at the
+right end of the taskbar hides all windows, and shows them again.
+
+| Key | |
+|-----|---|
+| Alt+Tab | the previous window; keep Alt down and press Tab again to go through all of them (Shift: backwards) |
+| Ctrl+W | closes the window |
+| the logo key, or Ctrl+Esc | the start menu: arrow keys, a letter, Enter, Esc |
+| Ctrl+Alt+D | hides all windows, and shows them again |
+
+**Ctrl+C stops a running program**: one started with F5 in Code, a line at irb, or an irb `spawn`
+task that does not yield. The program gets an `Interrupt` (its `ensure` blocks run), Code and the
+Terminal show it, and the desktop carries on. A program that runs for more than two seconds puts
+a note on the screen saying so. When nothing is running, Ctrl+C copies in Code as before.
+
+Settings keeps its choices in the file `settings` and applies them at boot. A wallpaper other than the
+default is painted by a background task, a few milliseconds at a time, so the desktop stays usable while it appears.
 
 ## The live prompt
 
@@ -49,14 +74,18 @@ task and not the system.
 
 ## What is Ruby and what isn't
 
-About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
+About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
 
 | Files | What they do |
 |-------|--------------|
-| `lib/gfx.rb`, `lib/wm.rb`, `lib/wallpaper.rb` | Drawing, text, the window manager and the wallpaper |
+| `lib/gfx.rb`, `lib/raster*.rb`, `lib/masks.rb`, `lib/font.rb` | Drawing and text: `Canvas` for the apps, the pixel loops in `Raster` |
+| `lib/wm*.rb`, `lib/window.rb`, `lib/damage.rb` | The window manager and compositor |
+| `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
+| `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
-| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, in-memory files, interrupt controller and timer setup |
+| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 
@@ -74,8 +103,13 @@ statically with musl, as for a normal Linux program. The program then runs in ri
   `kernel.c` hands out physical pages on first access.
 - A stack overflow hits a guard page. `kernel.c` delivers that as the `SIGSEGV` the runtime
   expects, and the runtime raises `SystemStackError`.
+- Ctrl+C works through the interpreter's own `trap`. The timer interrupt in `kernel.c` delivers
+  `SIGALRM` six times a second (two lines of C); everything else is Ruby: the trap's block asks
+  the scheduler (`lib/sched.rb`), which reads the keyboard ahead for Ctrl+C and raises
+  `Interrupt` in the program at the interpreter's next safe point.
 - The screen is the Bochs/QEMU standard VGA in a 1280 × 720 linear mode. Ruby draws into an
-  Integer array and copies the changed rectangles to video memory.
+  Integer array and copies the changed rectangles to video memory. What is hidden behind a window
+  is not drawn, and the mouse pointer is drawn straight onto the screen, so moving it draws nothing else.
 
 ## Build and run
 
@@ -94,6 +128,11 @@ releases it) with sound. Without, it runs QEMU in Docker and serves the screen o
 ```sh
 qemu-system-x86_64 -m 512 -kernel build/rubyos.elf -vga std -audiodev sdl,id=snd -device AC97,audiodev=snd
 ```
+
+`run.sh` and `drive.sh` attach `build/disk.img`, a 16 MB disk that they create blank and RubyOS
+formats on first boot; your files stay on it. By hand, add `-drive file=build/disk.img,format=raw,if=ide`.
+`RUBYOS_DISK=none ./run.sh` boots without one. `tools/rubyfs.rb build/disk.img ls` lists the files
+from the host (also `cat`, `put`, `rm`).
 
 QEMU emulates the CPU unless you add `-accel kvm` on Linux, which is much faster. Emulated, the
 desktop takes from half a minute to a minute to appear.
@@ -128,14 +167,33 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 ## Limits
 
 - Everything runs in ring 0, with no protection between tasks.
-- Multitasking is cooperative: a task that never calls `Fiber.yield` freezes the others. That
-  includes an endless loop run with F5 in Code.
+- Multitasking is cooperative: a task that never calls `Fiber.yield` freezes the others. While
+  an interpreted program runs (F5 in Code, irb) the desktop does not repaint and the pointer does
+  not move; Ctrl+C stops the program, and keys typed meanwhile arrive afterwards. Compiled code
+  that loops forever (an app's `tick`, a `sched.spawn` block) cannot be stopped. A program that
+  rescues `Interrupt` (or `Exception`) inside its loop needs one Ctrl+C per rescue.
 - Integers are 64-bit: the kernel is compiled to raise on overflow, and that applies at the prompt
   too (`2 ** 100` raises `RangeError`).
 - Ruby libraries that need C, such as `set`, `json` and `date`, do not load at the prompt, because
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
-- Files live in memory and are lost on reboot. There is no disk or network driver.
+- Windows are drawn whole while they are dragged or resized: under CPU emulation that is some
+  tens of milliseconds a step for a large window. A full-screen redraw takes about 0.1 s.
+- Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them
+  are held in memory too. No directories, at most 128 files and 64 MB. A change reaches the disk
+  a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
+  Without a disk, as in the browser, files are lost on reboot. More in [docs/DISK.md](docs/DISK.md).
+- There is no network driver.
+- The timer and the alarm show a notification and make no sound.
+- The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
+  the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.
+- System Monitor's CPU share per task counts 10 ms timer ticks, so short steps are under-counted, and
+  all windows are one task (`desktop`).
+- Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows
+  heredocs, `=begin` and open quotes across lines but not `%w[...]`, `%q(...)` or multi-line regexps.
+- Settings has no light theme: the apps take their colors from constants in `Theme`. The accent color reaches
+  the window manager, buttons and the new apps; the older apps keep ruby red in places.
+- The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

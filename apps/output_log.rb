@@ -47,11 +47,9 @@ class OutputLog
     return if text.empty?
 
     text.split("\n", -1).each_with_index do |part, index|
-      if index == 0 && @open && !@lines.empty?
-        @lines[-1] = @lines[-1] + part
-      else
-        add(part, Theme::TEXT)
-      end
+      # a piece that continues an open line is wrapped again with it
+      part = @lines.pop + part if index == 0 && @open && !@lines.empty? && @colors.pop
+      add(part, Theme::TEXT)
     end
     @open = !text.end_with?("\n")
     return if @open

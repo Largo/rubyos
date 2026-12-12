@@ -14,7 +14,9 @@ class KeyEvent
 end
 
 # kind: "down", "up", "move" (no button), "drag" (a button held), "wheel"
-# x, y: in the receiver's coordinates; button: 1 left, 2 right, 3 middle; wheel: -1 up, 1 down
+# x, y: in the receiver's coordinates; button: 1 left, 2 right, 3 middle
+# wheel: -1 up (away from the user), 1 down
+# A "move" to (-1, -1) says that the pointer left the receiver.
 class MouseEvent
   attr_reader :kind, :x, :y, :button, :wheel, :clicks
 
@@ -35,7 +37,8 @@ class Keyboard
   PLAIN = "\0\e1234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ".freeze
   SHIFT = "\0\e!@\#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ".freeze
   EXTENDED = { 0x48 => 'up', 0x50 => 'down', 0x4B => 'left', 0x4D => 'right', 0x47 => 'home', 0x4F => 'end',
-               0x49 => 'pgup', 0x51 => 'pgdn', 0x53 => 'delete', 0x52 => 'insert', 0x1C => 'enter', 0x35 => '/' }.freeze
+               0x49 => 'pgup', 0x51 => 'pgdn', 0x53 => 'delete', 0x52 => 'insert', 0x1C => 'enter', 0x35 => '/',
+               0x5B => 'super', 0x5C => 'super' }.freeze # the keys with the logo, left and right
   FKEYS = { 0x3B => 'f1', 0x3C => 'f2', 0x3D => 'f3', 0x3E => 'f4', 0x3F => 'f5', 0x40 => 'f6',
             0x41 => 'f7', 0x42 => 'f8', 0x43 => 'f9', 0x44 => 'f10', 0x57 => 'f11', 0x58 => 'f12' }.freeze
 
@@ -48,7 +51,11 @@ class Keyboard
     @caps = false
     @ext = false
     @fed = []
+    @waiting = []
   end
+
+  # true while an Alt key is down (the window switcher stays up that long)
+  def alt_held? = @alt
 
   # a scancode from elsewhere than the PS/2 port (see HostLink)
   def feed(code)
@@ -57,13 +64,32 @@ class Keyboard
 
   # the key presses since the last poll
   def poll
-    out = []
-    while (code = HW.hw_key) >= 0
-      scancode(code, out)
-    end
-    @fed.each { |code| scancode(code, out) }
-    @fed = []
+    decode_pending
+    out = @waiting
+    @waiting = []
     out
+  end
+
+  # Was Ctrl+C pressed since the last poll? Takes that key press; the others
+  # wait for the next poll. For a running program that nobody else can stop.
+  def interrupt_pressed?
+    decode_pending
+    at = 0
+    at += 1 while at < @waiting.size && !interrupt_key?(@waiting[at])
+    return false if at == @waiting.size
+
+    @waiting.delete_at(at)
+    true
+  end
+
+  def interrupt_key?(event) = event.ctrl && event.name == 'c'
+
+  def decode_pending
+    while (code = HW.hw_key) >= 0
+      scancode(code, @waiting)
+    end
+    @fed.each { |code| scancode(code, @waiting) }
+    @fed = []
   end
 
   # one byte of scancode set 1; a completed key press goes to out
@@ -181,13 +207,21 @@ class Mouse
     wait_read
     @size = HW.hw_inb(0x60) == 3 ? 4 : 3
     command(0xF4)
+    HW.hw_inb(0x60) while HW.hw_inb(0x64) & 1 != 0 # nothing of the answers may be left for the interrupt
   end
+
+  ACK = 0xFA
+
+  # Can a packet begin with this byte? Bit 3 of the first byte is always set.
+  # An ACK left over from setup has it set too, and read as a first byte it
+  # would be a jump of the pointer with the right button down.
+  def self.first_byte?(byte) = (byte & 8) != 0 && byte != ACK
 
   # reads the queued bytes; answers true when something changed
   def poll
     changed = false
     while (b = HW.hw_mouse) >= 0
-      next if @packet.empty? && (b & 8) == 0 # resynchronize
+      next if @packet.empty? && !Mouse.first_byte?(b) # resynchronize
 
       @packet << b
       next if @packet.size < @size

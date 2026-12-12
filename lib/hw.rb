@@ -13,6 +13,7 @@ module HW
   ffi_func :hw_peek16, [:long], :long
   ffi_func :hw_poke32, %i[long long], :void
   ffi_func :hw_peek32, [:long], :long
+  ffi_func :hw_poke64, %i[long long], :void
   ffi_func :hw_sti,    [], :void
   ffi_func :hw_hlt,    [], :void
   ffi_func :hw_ticks,  [], :long
@@ -37,9 +38,18 @@ module Port
   def self.ticks = HW.hw_ticks
 end
 
-# COM1, for the kernel's log
+# COM1, for the kernel's log. The last lines are also kept in memory, for
+# System Monitor.
 module Serial
+  KEPT_LINES = 200
+  @lines = []
+
+  # the newest lines of the log, oldest first
+  def self.lines = @lines
+
   def self.log(text)
+    text.split("\n").each { |line| @lines << line }
+    @lines.shift while @lines.size > KEPT_LINES
     "#{text}\n".each_byte do |b|
       nil while HW.hw_inb(0x3FD) & 0x20 == 0
       HW.hw_outb(0x3F8, b)
@@ -47,25 +57,111 @@ module Serial
   end
 end
 
+# The hardware clock keeps UTC. Clock.offset moves it to local time, and
+# Clock.label formats it the way Settings asks for.
 module Clock
+  MINUTES_PER_DAY = 1440
+  MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].freeze
+  MIN_OFFSET = -720 # UTC-12:00
+  MAX_OFFSET = 840 # UTC+14:00
+
+  @offset = 0
+  @twelve_hour = false
+  @show_seconds = false
+
+  # local time minus UTC, in minutes
+  def self.offset = @offset
+
+  def self.offset=(minutes)
+    @offset = minutes.clamp(MIN_OFFSET, MAX_OFFSET)
+  end
+
+  def self.twelve_hour = @twelve_hour
+
+  def self.twelve_hour=(enabled)
+    @twelve_hour = enabled
+  end
+
+  def self.show_seconds = @show_seconds
+
+  def self.show_seconds=(enabled)
+    @show_seconds = enabled
+  end
+
   def self.cmos(reg)
     HW.hw_outb(0x70, reg)
     v = HW.hw_inb(0x71)
     ((v >> 4) * 10) + (v & 15)
   end
 
-  def self.now
-    format('20%02d-%02d-%02d %02d:%02d:%02d', cmos(9), cmos(8), cmos(7), cmos(4), cmos(2), cmos(0))
+  # Local minutes counted from the midnight of the UTC day: below 0 the
+  # local date is the day before, from MINUTES_PER_DAY on the day after.
+  def self.shifted_minutes = (cmos(4) * 60) + cmos(2) + @offset
+  def self.minute_of_day = (shifted_minutes + MINUTES_PER_DAY) % MINUTES_PER_DAY
+
+  def self.hour = minute_of_day / 60
+  def self.minute = minute_of_day % 60
+  def self.second = cmos(0)
+
+  # the local date: [year, month, day]
+  def self.date
+    year = 2000 + cmos(9)
+    month = cmos(8)
+    day = cmos(7)
+    shifted = shifted_minutes
+    return day_before(year, month, day) if shifted < 0
+    return day_after(year, month, day) if shifted >= MINUTES_PER_DAY
+
+    [year, month, day]
   end
 
-  def self.hm = format('%02d:%02d', cmos(4), cmos(2))
-  def self.hms = format('%02d:%02d:%02d', cmos(4), cmos(2), cmos(0))
-  def self.year = 2000 + cmos(9)
-  def self.month = cmos(8)
-  def self.day = cmos(7)
-  def self.hour = cmos(4)
-  def self.minute = cmos(2)
-  def self.second = cmos(0)
+  def self.year = date[0]
+  def self.month = date[1]
+  def self.day = date[2]
+
+  def self.leap?(year) = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+  def self.days_in(year, month) = month == 2 && leap?(year) ? 29 : MONTH_DAYS[month - 1]
+
+  def self.day_before(year, month, day)
+    return [year, month, day - 1] if day > 1
+    return [year - 1, 12, 31] if month == 1
+
+    [year, month - 1, days_in(year, month - 1)]
+  end
+
+  def self.day_after(year, month, day)
+    return [year, month, day + 1] if day < days_in(year, month)
+    return [year + 1, 1, 1] if month == 12
+
+    [year, month + 1, 1]
+  end
+
+  # the local date as "2026-12-12"
+  def self.date_label
+    year, month, day = date
+    format('%04d-%02d-%02d', year, month, day)
+  end
+
+  def self.now = "#{date_label} #{hms}"
+
+  def self.hm = format('%02d:%02d', hour, minute)
+  def self.hms = format('%02d:%02d:%02d', hour, minute, second)
+
+  # the time as the taskbar shows it: "15:07", "15:07:09", "3:07 PM" or "3:07:09 PM"
+  def self.label
+    minutes = minute_of_day
+    seconds = @show_seconds ? format(':%02d', second) : ''
+    return format('%02d:%02d%s', minutes / 60, minutes % 60, seconds) unless @twelve_hour
+
+    hour12 = (((minutes / 60) + 11) % 12) + 1
+    format('%d:%02d%s %s', hour12, minutes % 60, seconds, minutes < 720 ? 'AM' : 'PM')
+  end
+
+  # the offset as "UTC+05:30"
+  def self.zone_name
+    minutes = @offset.abs
+    format('UTC%s%02d:%02d', @offset < 0 ? '-' : '+', minutes / 60, minutes % 60)
+  end
 end
 
 module PCI

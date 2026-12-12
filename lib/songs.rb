@@ -11,11 +11,15 @@ module Songs
   PIANO = Instrument.new(Wave::TRIANGLE, 4, 600, 15, 220, 100)
   ORGAN = Instrument.new(Wave::ORGAN, 12, 150, 75, 120, 80)
   BASS = Instrument.new(Wave::TRIANGLE, 6, 250, 50, 100, 75)
+  STRINGS = Instrument.new(Wave::ORGAN, 60, 300, 80, 260, 60)
+  SOFT_PIANO = Instrument.new(Wave::TRIANGLE, 10, 900, 35, 500, 80)
+  PLUCK = Instrument.new(Wave::SQUARE, 3, 90, 25, 60, 70)
 
   NOTE_STEPS = { 'C' => 0, 'D' => 2, 'E' => 4, 'F' => 5, 'G' => 7, 'A' => 9, 'B' => 11 }.freeze
 
   def self.all
-    @all ||= [ode_to_joy, greensleeves, fur_elise, minuet_in_g, twinkle]
+    @all ||= [ode_to_joy, greensleeves, fur_elise, minuet_in_g, twinkle,
+              canon_in_d, gymnopedie, mountain_king]
   end
 
   # a Part from a melody string
@@ -112,5 +116,43 @@ module Songs
     roots = 'C3 C3 F2 C3 F2 C3 G2 C3 C3 F2 C3 G2 C3 F2 C3 G2 C3 C3 F2 C3 F2 C3 G2 C3'
     Song.new('Twinkle, Twinkle', 'Traditional', 110, [0xFF4C9AFF, 0xFF8B5CF6],
              [melody(FLUTE, melody), bass(roots, 2)])
+  end
+
+  # Three voices over the ground bass; the second violin plays what the
+  # first played two bars before: a canon.
+  def self.canon_in_d
+    ground = 'D3:8 A2 B2 F#2 G2 D2 G2 A2'
+    first = 'F#5:8 E5 D5 C#5 B4 A4 B4 C#5'
+    second = 'D5:8 C#5 B4 A4 G4 F#4 G4 E4'
+    third = 'D5:2 F#5 A5 G5 F#5 D5 F#5 E5 D5 B4 D5 A5 G5 B5 A5 G5 ' \
+            'F#5 D5 E5 C#6 D6 F#6 A6 A5 B5 G5 A5 F#5 D5 D6 D6:3 C#6:1'
+    Song.new('Canon in D', 'Johann Pachelbel', 60, [0xFFF6C177, 0xFF9C4A1A],
+             [melody(STRINGS, "#{first} #{second} #{third} #{first} D5:16"),
+              melody(STRINGS, "R:64 #{first} #{second} #{third} A4:16"),
+              melody(BASS, "#{ground} #{ground} #{ground} #{ground} D3:16")])
+  end
+
+  # The opening: the left hand's bass note and chord in each bar, and the
+  # melody that enters in the fifth.
+  def self.gymnopedie
+    phrase = 'R:4 F#5:4 A5:4 G5:4 F#5:4 C#5:4 B4:4 C#5:4 D5:4 A4:12 F#4:36'
+    bars = 9 # pairs of bars after which the last pair ends the piece
+    Song.new('Gymnopédie No. 1', 'Erik Satie', 72, [0xFF5EEAD4, 0xFF1E3A8A],
+             [melody(SOFT_PIANO, "R:48 #{phrase} #{phrase} R:12 F#4:12"),
+              melody(BASS, "#{'G2:12 D2:12 ' * bars}G2:12 D2:12"),
+              melody(SOFT_PIANO, "#{'R:4 B3:8 R:4 A3:8 ' * bars}R:4 B3:8 A3:12"),
+              melody(SOFT_PIANO, "#{'R:4 D4:8 R:4 C#4:8 ' * bars}R:4 D4:8 F#4:12")])
+  end
+
+  def self.mountain_king
+    theme = 'B3:2 C#4 D4 E4 F#4 D4 F#4:4 F4:2 C#4 F4:4 E4:2 C4 E4:4 ' \
+            'B3:2 C#4 D4 E4 F#4 D4 F#4 B4 A4 F#4 D4 F#4 A4:8'
+    answer = 'F#4:2 G#4 A#4 B4 C#5 A#4 C#5:4 D5:2 A#4 D5:4 C#5:2 A#4 C#5:4 ' \
+             'F#4:2 G#4 A#4 B4 C#5 A#4 C#5:4 D5:2 A#4 D5:4 C#5:8'
+    steps = 'B2:2 R F#2 R B2 R F#2 R ' * 4
+    answer_steps = 'F#2:2 R C#3 R F#2 R C#3 R ' * 4
+    Song.new('In the Hall of the Mountain King', 'Edvard Grieg', 132, [0xFF4B5563, 0xFFB91C1C],
+             [melody(PLUCK, "#{theme} #{answer} #{theme} #{answer} #{theme} B3:8"),
+              melody(BASS, "#{steps}#{answer_steps}#{steps}#{answer_steps}#{steps}B2:8")])
   end
 end

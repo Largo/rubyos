@@ -2,6 +2,8 @@
 
 Everything on screen is drawn by Ruby: `lib/gfx.rb` (canvas, fonts, theme),
 `lib/wm.rb` (windows, taskbar, start menu), `lib/app.rb` (the app contract).
+`Canvas` takes any number and hands Integers to `Raster` (`lib/raster*.rb`),
+which has the pixel loops.
 Spinel compiles all of it, with `os.rb`, into one C file that becomes the kernel.
 
 ## Rules
@@ -51,22 +53,59 @@ end
 - `draw(canvas)` runs only after `invalidate`. Window size: `width`, `height`.
 - `mouse(event)`: `event.kind` is `down`, `up`, `drag`, `move` or `wheel`;
   `event.x`, `event.y` are client coordinates; `event.clicks` is 2 on a
-  double click; `event.wheel` is ±1. Drags keep coming while the button is held.
+  double click; `event.wheel` is -1 for up (away from the user) and 1 for down.
+  Drags keep coming while the button is held. When the pointer leaves the
+  client area, the app gets one last `move` with `x` and `y` both -1: clear
+  the hover highlight there (an app that looks up what is under `x`, `y`
+  finds nothing and needs no special case).
 - `tick` runs every frame (about 30–60 per second under QEMU); for animation, check
   `Port.ticks` (100 per second) and call `invalidate` when something changed.
 - `resized(width, height)`, `closed`, `open_file(name)` (when opened with a file).
+- `title` may change while the app runs (a file name, a `*` for unsaved): the
+  window manager compares it every frame and redraws the title bar and the
+  taskbar button, without `invalidate`.
 - `write(text)` gets what `puts` prints while `RubyOS.stdout_sink == self`.
-- Esc (with the start menu open), Alt+Tab and Ctrl+W go to the window manager;
-  every other key goes to the focused app.
+- Alt+Tab, Ctrl+W, Ctrl+Alt+D, the logo key and Ctrl+Esc go to the window
+  manager, and so does every key while the start menu is open; every other
+  key goes to the focused app.
+
+What users expect of every app:
+
+- **Any size.** A window can be made as small as 200 × 120. Lay out from
+  `width` and `height`; drop the least important parts when there is no room
+  (Files drops the sidebar's labels, then the preview, then the search box)
+  and cut text with `UI.text_fit` instead of letting it run over its neighbor.
+- **Hover goes away.** A `move` outside your buttons must clear the hover
+  state, or a button stays lit. The apps also clear it on a mouse event of
+  kind `leave`, for a window manager that sends one when the pointer leaves
+  the window.
+- **Keys.** Every action needs a key; show the keys in a hint or in `help`.
+  Ctrl+C, Ctrl+X and Ctrl+V use `Clipboard`. The control that has the
+  keyboard gets the blue ring (`UI::FOCUS`, `UI.focus_ring`).
+- **Cheap frames.** Draw what changed: Terminal and Code draw only the
+  cursor's line for a blink, Music and Paint keep the parts that stay in a
+  backdrop Canvas.
 
 ## The system
 
 - `RubyOS.launch('Notes')`, `RubyOS.open_file('Code', 'hello.rb')`
 - `RubyOS.wm.notify('Saved')` shows a toast.
-- `RubyOS.files`: an in-memory file store. `[]`, `read`, `[]=`, `names`, `exist?`, `delete`.
+- `RubyOS.files`: the files, by name. `[]`, `read`, `[]=`, `names`, `exist?`, `delete`. They are in
+  memory, and a change is written to the disk a moment later, if there is one: `persistent?`,
+  `storage` (a few words for a status bar), `unsaved?` ([DISK.md](DISK.md)).
+- `RubyOS.reboot` saves what is not on the disk yet, then resets the machine.
 - `RubyOS.sched.spawn('name') { ... Fiber.yield ... }`: a cooperative task.
   Everything shares one CPU: a long loop in `tick` freezes the desktop.
-- `Clock.hm`, `Clock.year` etc. read the hardware clock; `Port.ticks` counts 10 ms.
+- `Clock.hour`, `Clock.minute`, `Clock.year`, `Clock.date` etc. are local time: the hardware
+  clock (UTC) plus `Clock.offset` minutes, which Settings sets. `Clock.label` is the time as the
+  taskbar shows it (12 or 24 hours, with or without seconds). `Port.ticks` counts 10 ms.
+- `Preferences` (`lib/preferences.rb`) holds what Settings stores in the file `settings`
+  (`key=value` lines) and applies it at boot.
+- `RubyOS.wm.wallpaper = canvas` replaces the desktop background (a Canvas of the screen's size).
+  `Wallpapers.choose(name)` paints one of `Wallpapers::NAMES` in a background task. To add a
+  wallpaper, subclass `WallpaperDesign` in `lib/wallpapers/` (it paints one row per call, so the
+  task can stop after any row) and add it to `Wallpapers::NAMES` and `Wallpapers.design`.
+- `Dice.new(seed)` (`lib/dice.rb`): repeatable random numbers, `roll(limit)` and `between(low, high)`.
 - Hardware: `Port.inb/outb/inw/outw/inl/outl`, `Port.peek32/poke32(address)`,
   `PCI.find(vendor, device)` → device number or -1, `PCI.bar(device, n)`,
   `PCI.enable(device)` (bus mastering), `HW.hw_dma(bytes)` → physically
@@ -77,6 +116,12 @@ end
   `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
   to receive the output. The interpreter sees the compiled classes
   (`RubyOS`, `Canvas`, `Port`...).
+- `Fluxpinel.run(source)` is `eval` for a program the user wrote: Ctrl+C stops
+  it, and `Interrupt` (not a `StandardError`) is raised in the caller.
+  `Fluxpinel.run_line(session, line)` is the same for an irb session; the
+  reply then satisfies `Fluxpinel.stopped?(reply)`. Use these, not `eval`,
+  for anything that may loop. `RubyOS.wm.announce(text)` paints a message at
+  once, for code that holds the CPU and so gets no frame.
 
 ## Drawing (`lib/gfx.rb`)
 
@@ -94,7 +139,7 @@ Colors are `0xAARRGGBB` Integers; alpha below 255 blends. `Gfx.rgb(r, g, b, a = 
 | `text_w(str, font)`, `font_h(font)`, `text_center(x, y, w, h, str, color, font)` | |
 | `button(x, y, w, h, label, hot: false, primary: false)` | standard button |
 | `clip(x, y, w, h)`, `noclip` | |
-| `draw(src, x, y)`, `draw_alpha(src, x, y)`, `blit(src, dx, dy, sx:, sy:, w:, h:, alpha:)`, `scale(src, x, y, w, h)` | other canvases |
+| `draw(src, x, y)`, `draw_alpha(src, x, y)`, `blit(src, dx, dy, sx:, sy:, w:, h:, alpha:, per_pixel:)`, `blit_round(src, dx, dy, radius, which)`, `scale(src, x, y, w, h)` | other canvases; `per_pixel: true` blends by each source pixel's alpha |
 
 Fonts: `Gfx::UI` (14 px), `BOLD`, `MONO` (14 px, fixed width), `SMALL` (12),
 `TITLE` (22), `HUGE` (56). Glyphs: ASCII, Latin-1 letters and
@@ -104,8 +149,25 @@ To add glyphs, extend `EXTRA` in `tools/mkfont.py` and regenerate
 
 Colors from `Theme`: `WINDOW` (app background), `PANEL`, `FIELD`, `BORDER`,
 `TEXT`, `DIM`, `FAINT`, `ACCENT` (ruby red), `ACCENT2`, `BLUE`, `GREEN`,
-`YELLOW`, `ORANGE`, `SELECTION`. Use them so the apps look like one system:
+`YELLOW`, `ORANGE`, `SELECTION`. `Theme.accent` is the accent color chosen in Settings
+(`Theme::ACCENT` is its default) and `Theme.accent_light` a lighter shade of it. Use them so the apps look like one system:
 dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
+
+## Shared pieces (`lib/ui.rb`, `lib/clipboard.rb`)
+
+- `Clipboard.text`, `Clipboard.text=`, `Clipboard.empty?`: one text for the whole system.
+- `UI.text_fit(canvas, x, y, text, room, color, font)` draws text cut with an
+  ellipsis to `room` pixels; `UI.ellipsis` only cuts.
+- `UI.wrap(text, columns)` → lines broken at spaces.
+- `UI.scrollbar(canvas, x, y, w, h, first, shown, total)`, `UI.inside?(rect, x, y)`,
+  `UI.disabled_button(canvas, x, y, w, h, label)`, `UI.mono_w`.
+- `TextField.new(text, limit)`: a one-line field with a cursor, Home/End,
+  Delete, select-all and the clipboard. Pass keys to `key(event)` (true when it
+  used the key) and draw it with `draw(canvas, x, y, w, h, focused:, placeholder:)`.
+- `DropList.new(empty_text)`: a list that drops down from a button:
+  `open(items, x, y, w, room_h)`, `hover?(x, y)`, `item_at(x, y)`, `draw(canvas, current)`.
+- `Serial.lines`: the last 200 lines of the kernel log. `Task#busy_ticks`: the
+  10 ms ticks the scheduler counted inside a task's steps.
 
 ## Build and test
 
@@ -121,6 +183,13 @@ pressed; `~text` is typed without Enter; `!click X Y` / `!dclick X Y` click
 at screen coordinates; `!sendkey f5` (or `ctrl-s`, `ret`, `up`...) sends a key;
 `!sleep N`; `!shot NAME` saves `NAME.ppm`. The serial log (`Serial.log` and
 crashes) goes to `NAME.log`, the sound card's output to `NAME.wav`.
+To drag, hold the button with monitor commands: `"!home" "!mouse_move 200 79" "!mouse_button 1"
+"!mouse_move 60 40" "!mouse_button 0"`. `!mouse_move 0 0 -1` turns the wheel one step down
+(`event.wheel` is 1) and `!mouse_move 0 0 1` one step up. `!sendkey alt-tab 3000` presses Alt,
+Tab three seconds later, and lets go after three more: the way to see the window switcher.
+Files written in one run are there in the next: the disk is `build/disk.img`. Delete it for a fresh
+one, or pass `-e RUBYOS_DISK=/os/build/other.img` or `-e RUBYOS_DISK=none`.
 Desktop icons sit in a column at x = 66, y = 46 + 92 × index (7 per column, next column
 104 px to the right), in `Apps::NAMES` order;
+the start menu lists 9 apps per column;
 the start menu button is at (28, 696). The screen is 1280 × 720.
