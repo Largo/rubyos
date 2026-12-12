@@ -13,6 +13,7 @@ require_relative 'frost'
 require_relative 'wm_input'
 require_relative 'wm_shell'
 require_relative 'wm_draw'
+require_relative 'wm_caption'
 
 class WM
   TASKBAR_H = 48
@@ -41,6 +42,7 @@ class WM
     setup_input
     setup_shell
     setup_pointer
+    setup_caption
     damage_all
   end
 

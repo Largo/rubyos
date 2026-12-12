@@ -45,6 +45,8 @@ class WM
   end
 
   def key(event)
+    return if Tour.visitor_key?(event) # the tour ends at the visitor's first key
+
     if switching?
       switcher_key(event)
     elsif @menu_open
@@ -124,6 +126,7 @@ class WM
 
   # clicks: 2 when the host saw a double click, 0 when it is ours to time
   def press(x, y, button, clicks)
+    Tour.visitor_took_over? # and at their first click, which then does what it always does
     double = double_click?(x, y) || clicks >= 2
     return if @menu_open && menu_consumed?(x, y)
     return taskbar_click(x) if y >= bar_top

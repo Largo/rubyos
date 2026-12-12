@@ -79,6 +79,7 @@ class WM
   def draw_overlays(back)
     draw_taskbar(back) if @clip.bottom > bar_top
     draw_menu(back) if @menu_open
+    draw_caption(back) if caption?
     draw_toasts(back) unless @toasts.empty?
     draw_switcher(back) if switching?
   end
