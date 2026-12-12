@@ -155,42 +155,43 @@ class Raster
     end
   end
 
-  # blurs count pixels from start, stride apart, one color channel at a time
+  # Blurs count pixels from start, stride apart: each becomes the mean of
+  # the pixels up to radius away, by running sums of red, green and blue.
+  # Alpha stays.
   # @rbs (Integer, Integer, Integer, Integer, Array[Integer]) -> void
   def blur_run(start, count, stride, radius, scratch)
     pixels = @px
+    red = 0
+    green = 0
+    blue = 0
     k = 0
     while k < count
-      scratch[k] = pixels[start + (k * stride)]
+      color = pixels[start + (k * stride)]
+      scratch[k] = color
+      if k <= radius # the window of the first pixel
+        red += (color >> 16) & 255
+        green += (color >> 8) & 255
+        blue += color & 255
+      end
       k += 1
     end
-    blur_channel(start, count, stride, radius, scratch, 0)
-    blur_channel(start, count, stride, radius, scratch, 8)
-    blur_channel(start, count, stride, radius, scratch, 16)
-  end
-
-  # a running sum over the window [k - radius, k + radius]
-  # @rbs (Integer, Integer, Integer, Integer, Array[Integer], Integer) -> void
-  def blur_channel(start, count, stride, radius, scratch, shift)
-    sum = 0
-    taken = 0
-    k = 0
-    while k <= radius && k < count
-      sum += (scratch[k] >> shift) & 255
-      taken += 1
-      k += 1
-    end
-    pixels = @px
+    taken = [radius + 1, count].min
     k = 0
     while k < count
       i = start + (k * stride)
-      pixels[i] = (pixels[i] & ~(255 << shift)) | ((sum / taken) << shift)
-      if k - radius >= 0
-        sum -= (scratch[k - radius] >> shift) & 255
+      pixels[i] = (pixels[i] & ~0xFFFFFF) | ((red / taken) << 16) | ((green / taken) << 8) | (blue / taken)
+      if k >= radius
+        leaving = scratch[k - radius]
+        red -= (leaving >> 16) & 255
+        green -= (leaving >> 8) & 255
+        blue -= leaving & 255
         taken -= 1
       end
       if k + radius + 1 < count
-        sum += (scratch[k + radius + 1] >> shift) & 255
+        entering = scratch[k + radius + 1]
+        red += (entering >> 16) & 255
+        green += (entering >> 8) & 255
+        blue += entering & 255
         taken += 1
       end
       k += 1

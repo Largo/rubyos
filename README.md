@@ -148,6 +148,8 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
 - Files live in memory and are lost on reboot. There is no disk or network driver.
+- Windows are drawn whole while they are dragged or resized: under CPU emulation that is some
+  tens of milliseconds a step for a large window. A full-screen redraw takes about 0.1 s.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

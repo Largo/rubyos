@@ -131,6 +131,10 @@ pressed; `~text` is typed without Enter; `!click X Y` / `!dclick X Y` click
 at screen coordinates; `!sendkey f5` (or `ctrl-s`, `ret`, `up`...) sends a key;
 `!sleep N`; `!shot NAME` saves `NAME.ppm`. The serial log (`Serial.log` and
 crashes) goes to `NAME.log`, the sound card's output to `NAME.wav`.
+To drag, hold the button with monitor commands: `"!home" "!mouse_move 200 79" "!mouse_button 1"
+"!mouse_move 60 40" "!mouse_button 0"`. `!mouse_move 0 0 -1` turns the wheel one step down
+(`event.wheel` is 1) and `!mouse_move 0 0 1` one step up. `!sendkey alt-tab 3000` presses Alt,
+Tab three seconds later, and lets go after three more: the way to see the window switcher.
 Desktop icons sit in a column at x = 66, y = 46 + 92 × index (7 per column, next column
 104 px to the right), in `Apps::NAMES` order;
 the start menu button is at (28, 696). The screen is 1280 × 720.
