@@ -6,6 +6,7 @@ require_relative 'lib/hw'
 require_relative 'lib/gfx'
 require_relative 'lib/input'
 require_relative 'lib/sched'
+require_relative 'lib/program'
 require_relative 'lib/ata'
 require_relative 'lib/rubyfs'
 require_relative 'lib/files'
@@ -19,15 +20,20 @@ require_relative 'lib/net/dns'
 require_relative 'lib/net/ping'
 require_relative 'lib/net/ntp'
 require_relative 'lib/net/http'
+require_relative 'lib/net/capture'
+require_relative 'lib/net/dissect'
+require_relative 'lib/net/dissect_detail'
 require_relative 'lib/app'
 require_relative 'lib/clipboard'
 require_relative 'lib/ui'
+require_relative 'lib/live'
 require_relative 'lib/wallpaper'
 require_relative 'lib/host_link'
 require_relative 'lib/wm'
 require_relative 'lib/wm_personal'
 require_relative 'lib/wallpapers'
 require_relative 'lib/preferences'
+require_relative 'lib/xray_data'
 require_relative 'apps/registry'
 
 module RubyOS
@@ -47,16 +53,25 @@ module RubyOS
     @sink = app
   end
 
-  def self.app_names = Apps::NAMES
+  # the compiled apps, then the live apps the user installed
+  def self.app_names = InstalledApps.names
+  # the same without Welcome, which is in the start menu only
+  def self.desktop_names = InstalledApps.names.reject { |name| name == 'Welcome' }
 
   # one instance of each app, for its icon and title
   def self.sample(name)
     @samples ||= {}
-    @samples[name] ||= Apps.make(name)
+    @samples[name] ||= InstalledApps.make(name)
+  end
+
+  # an installed app changed: its icon is made anew
+  def self.forget_sample(name)
+    @samples ||= {}
+    @samples.delete(name)
   end
 
   def self.launch(name)
-    app = Apps.make(name)
+    app = InstalledApps.make(name)
     if app
       @wm.open(app)
     else
@@ -105,6 +120,7 @@ module RubyOS
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     Wallpapers.keep_default(@wm.wallpaper)
     Preferences.load
+    Welcome.greet
     @sched.spawn('desktop') { desktop_task }
     @sched.spawn('disk') { @files.write_behind }
     @sched.spawn('net') { @net.run } if @net.present?
@@ -115,6 +131,7 @@ module RubyOS
     frames = 0
     loop do
       @wm.frame
+      ShareLink.arrive if ShareLink.pending? # the page told its address (apps/share_link.rb)
       frames += 1
       if frames == 1
         Serial.log 'RubyOS: first frame'

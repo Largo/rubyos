@@ -13,6 +13,7 @@ require_relative 'frost'
 require_relative 'wm_input'
 require_relative 'wm_shell'
 require_relative 'wm_draw'
+require_relative 'wm_caption'
 
 class WM
   TASKBAR_H = 48
@@ -41,6 +42,7 @@ class WM
     setup_input
     setup_shell
     setup_pointer
+    setup_caption
     damage_all
   end
 
@@ -80,6 +82,7 @@ class WM
   end
 
   def open(app)
+    Welcome.step_aside # the greeting makes room: the new window goes where it would without it
     cw, ch = app.initial_size
     win = Window.new(app, new_window_left(cw), new_window_top(ch), cw, ch)
     app.window = win

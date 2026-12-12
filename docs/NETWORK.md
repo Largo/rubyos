@@ -33,6 +33,9 @@ At the `irb` prompt, `fetch("http://wttr.in/Tokyo?format=3")` returns the text o
 | `lib/net/ping.rb`, `lib/net/ntp.rb`, `lib/net/http.rb` | Ping, the time from a time server, an HTTP GET (redirects and chunked answers included) |
 | `lib/net/operation.rb` | What these have in common |
 | `apps/terminal_network.rb`, `apps/weather*.rb` | The Terminal's commands and the Weather app |
+| `lib/net/capture.rb` | The tap: the newest 256 frames, kept only while somebody watches; the filter |
+| `lib/net/dissect.rb`, `lib/net/dissect_detail.rb` | Read a frame: its protocol and a line in words; every header, and the bytes |
+| `apps/wire.rb`, `apps/terminal_capture.rb` | The Wire app and the Terminal's `tcpdump` |
 
 Nothing waits: something that takes a while is a `NetOperation`, which gets a `step` whenever
 the `net` task polls the card. An app starts one and looks at `done?` in its `tick`:
@@ -47,6 +50,69 @@ end
 ```
 
 `RubyOS.net.fetch(url)` does the waiting itself, for code that may hold the CPU (the prompt).
+
+## Watching the packets
+
+The **Wire** app lists every Ethernet frame the stack receives or sends while its window is open:
+a number, the time (seconds since boot), the direction, the protocol, the two addresses and a line
+in words. Open it, then start Weather or press **F6** (one ping to the gateway):
+
+```
+1  45.532  out ARP   10.0.2.15    10.0.2.2     Who has 10.0.2.2? Tell 10.0.2.15
+2  45.577  in  ARP   10.0.2.2     10.0.2.15    10.0.2.2 is at 52:55:0a:00:02:02
+3  45.579  out ICMP  10.0.2.15    10.0.2.2     Ping, sequence 0, 32 bytes
+4  45.579  in  ICMP  10.0.2.2     10.0.2.15    Ping answer, sequence 0, 32 bytes
+```
+
+A click on a frame (or ↑ ↓) shows it in the lower half: the Ethernet, ARP, IPv4, ICMP, UDP and TCP
+headers field by field, DHCP, DNS, NTP and the first lines of HTTP in words, whether each checksum
+is correct (Wire adds it up again), and all the bytes in hexadecimal.
+
+| Key | |
+|-----|---|
+| typing | the filter: `arp ip icmp udp tcp dhcp dns ntp http`, a port (`80` or `port 80`), an address (`10.0.2.2`), `in`, `out`; several words must all fit (`dns in`). The chips under the field type one for you |
+| ↑ ↓ PgUp PgDn Home | choose a frame |
+| End, Esc | let go of the frame and follow the newest again; Esc once more empties the filter |
+| Ctrl+↑ Ctrl+↓, the wheel | scroll the lower half |
+| F5 | pause and resume (the tap goes on recording; the list stands still) |
+| F6 | ping the gateway once |
+| Ctrl+L | empty the list |
+| Ctrl+C | copy the chosen frame, headers and bytes, as text |
+
+In the Terminal, `tcpdump` prints the same lines as they happen, and `tcpdump dns` or
+`tcpdump tcp 80` only those that fit. The prompt stays usable, so the next command's packets
+appear between its output; Ctrl+C or a second `tcpdump` stops it.
+
+```
+ruby> tcpdump udp
+ruby> ntp
+10.059 out DNS   10.0.2.15 → 10.0.2.3  Question: the address of pool.ntp.org?
+10.110 in  DNS   10.0.2.3 → 10.0.2.15  Answer: pool.ntp.org is 185.51.192.61 (4 records)
+10.111 out NTP   10.0.2.15 → 185.51.192.61  Question: what time is it?
+```
+
+How it works: `Network` has a tap, `RubyOS.net.capture` (a `PacketCapture`). A watcher calls
+`watch`, takes the frames it has not seen with `after(number)` in its `tick`, and calls `unwatch`
+when it closes. While nobody watches, the tap costs one comparison per frame and keeps nothing;
+while somebody does, it keeps the newest 256 frames (the Arrays the stack made anyway, not copies)
+with a time stamp. `ruby test/capture_test.rb` runs the tap, the filter and the dissector on the
+host against a network card that is an Array.
+
+What it does not do:
+
+- It shows only what passed while a Wire window or a `tcpdump` was open, so not the DHCP exchange
+  at boot, and of that the newest 256 frames. Nothing is saved; there is no pcap file.
+- The time is when the stack took the frame from the card (it polls), to the millisecond; frames
+  taken in one poll have almost the same time.
+- A frame RubyOS sends is shown as the stack built it: the card pads a short one to 60 bytes on
+  the cable. Received frames come without the Ethernet checksum at their end.
+- TCP sequence numbers are the real ones, not counted from the start of the connection, and
+  segments are not put together: only a segment that starts with an HTTP line is called HTTP.
+  DHCP, DNS and NTP are recognized by their port.
+- `tcpdump` in the Terminal runs one at a time per window, and its lines are cut by the window's
+  width like all Terminal output.
+- In the browser these are the frames between RubyOS and the page that plays the router (see
+  below), not what leaves your computer; the page's answers have no UDP checksum, and Wire says so.
 
 ## In QEMU
 

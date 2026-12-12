@@ -15,7 +15,7 @@ let screen = 0;    // the framebuffer's address in it
 let wake = 0;      // the cell the kernel sleeps on
 let timer = 0;     // the cells that are its timer interrupt (wasm/web.c)
 let signal = 0;
-const TIMER_MS = 160; // six times a second, as kernel.c delivers SIGALRM on the PC
+const TIMER_MS = 10; // a hundred times a second, as kernel.c delivers SIGALRM on the PC
 
 function supported() {
   if (typeof WebAssembly.Suspending !== 'function' || !self.crossOriginIsolated) return false;
@@ -28,7 +28,7 @@ function supported() {
 }
 
 // The kernel's thread cannot be interrupted. Its safe points look at these two cells, and that
-// is how Ctrl+C reaches a program that never yields.
+// is how the scheduler takes the CPU from an interpreted program, and how Ctrl+C reaches it.
 function raiseTimer() {
   const cells = new Int32Array(memory.buffer);
   Atomics.store(cells, timer / 4, 1);

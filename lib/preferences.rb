@@ -7,6 +7,7 @@ module Preferences
   OFFSET_STEP = 30 # minutes: some time zones are half an hour off
 
   @accent = 0
+  @welcome = true
 
   # the index of the accent color in ACCENT_COLORS
   def self.accent = @accent
@@ -15,6 +16,13 @@ module Preferences
     @accent = index.clamp(0, ACCENT_COLORS.size - 1)
     Theme.accent = ACCENT_COLORS[@accent]
     RubyOS.wm.accent_changed
+  end
+
+  # does the Welcome window open when the system starts (apps/welcome.rb)
+  def self.welcome = @welcome
+
+  def self.welcome=(shown)
+    @welcome = shown
   end
 
   # reads the file, if there is one, and applies every line of it
@@ -34,6 +42,7 @@ module Preferences
     when 'clock' then Clock.twelve_hour = value == '12'
     when 'seconds' then Clock.show_seconds = value == 'yes'
     when 'utc_offset' then Clock.offset = value.to_i
+    when 'welcome' then @welcome = value != 'no'
     end
   end
 
@@ -42,6 +51,7 @@ module Preferences
                          "accent=#{ACCENT_NAMES[@accent]}\n" \
                          "clock=#{Clock.twelve_hour ? '12' : '24'}\n" \
                          "seconds=#{Clock.show_seconds ? 'yes' : 'no'}\n" \
-                         "utc_offset=#{Clock.offset}\n"
+                         "utc_offset=#{Clock.offset}\n" \
+                         "welcome=#{@welcome ? 'yes' : 'no'}\n"
   end
 end

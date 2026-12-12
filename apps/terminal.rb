@@ -36,6 +36,9 @@ class Terminal < App
     'irb' => ['', 'a live Ruby prompt on the running kernel (exit leaves)'],
     'run' => ['FILE', 'run a Ruby file and show what it prints and its value'],
     'edit' => ['FILE', 'open a file in Code'],
+    'install' => ['FILE', 'put a live app (a file with class X < App) into the start menu'],
+    'uninstall' => ['FILE', 'take a live app out of the start menu'],
+    'examples' => ['', 'write the example live apps and sketches again'],
     'open' => ['APP', 'start an app: open Clock'],
     'ls' => ['', 'the files and their sizes'],
     'cat' => ['FILE', 'print a file'],
@@ -57,6 +60,7 @@ class Terminal < App
     'curl' => ['URL', 'fetch a web address over HTTP and print it'],
     'weather' => ['PLACE', 'the weather there, from wttr.in'],
     'ntp' => ['', 'ask a time server for the time'],
+    'tcpdump' => ['[FILTER]', 'print every network frame as it passes: tcpdump dns (again, or Ctrl+C, stops)'],
     'history' => ['', 'the commands typed so far'],
     'fib' => ['N', 'the Nth Fibonacci number, slowly (a benchmark)'],
     'churn' => ['', 'allocate 800 MB to exercise the garbage collector'],
@@ -67,7 +71,7 @@ class Terminal < App
   COMMANDS = HELP.keys.freeze
   # what Tab completes at the irb prompt
   IRB_WORDS = %w[files wm ps kill open_app notify spawn pause fetch exit puts RubyOS Port Clock PCI Fiber].freeze
-  FILE_COMMANDS = %w[run edit cat cp mv rm write].freeze
+  FILE_COMMANDS = %w[run edit cat cp mv rm write install uninstall].freeze
 
   CELL_H = 18
   PAD_X = 12
@@ -98,6 +102,13 @@ class Terminal < App
     @request = nil # the same, when it is an HTTP request whose answer is printed at the end
     @weather = false # that request asks wttr.in
     @printed_messages = 0
+    @program = nil # the Ruby that runs for this window (run FILE, an irb line), a task of its own
+    @irb_line = nil # the same, when it is an irb line
+    @program_file = ''
+    @typed_ahead = [] # lines entered while the program ran; they run after it
+    @dump_filter = nil # tcpdump is running: the frames it prints
+    @dump_from = 0 # the number of the last frame it has seen
+    @dumped = 0
     puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd')
     puts_line('Type help, or irb for a live Ruby prompt. Tab completes, ↑ recalls.', Theme::DIM)
   end
@@ -203,12 +214,13 @@ class Terminal < App
   def draw_prompt(canvas)
     y = row_y(@lines.size)
     canvas.fill(0, y, width - 10, CELL_H, BACKGROUND)
-    typed = @prompt + @input.text
-    cursor = @prompt.length + @input.cursor
+    prompt = running? ? '' : @prompt # no prompt while a program runs: what is typed waits for it
+    typed = prompt + @input.text
+    cursor = prompt.length + @input.cursor
     hidden = [cursor - columns + 1, 0].max
-    shown_prompt = hidden < @prompt.length ? @prompt[hidden, @prompt.length - hidden] : ''
+    shown_prompt = hidden < prompt.length ? prompt[hidden, prompt.length - hidden] : ''
     x = canvas.text(PAD_X, y, shown_prompt, Theme::ACCENT, Gfx::MONO)
-    from = [hidden, @prompt.length].max
+    from = [hidden, prompt.length].max
     canvas.text(x, y, typed[from, columns - shown_prompt.length].to_s, Theme::TEXT, Gfx::MONO)
     draw_cursor(canvas, PAD_X + ((cursor - hidden) * @char_w), y)
   end
@@ -234,6 +246,8 @@ class Terminal < App
 
   def tick
     follow_operation if following?
+    follow_program if running?
+    dump_frames if dumping?
     blink
   end
 
@@ -276,10 +290,25 @@ class Terminal < App
 
   def control_key(name)
     case name
-    when 'c' then following? ? stop_following : cancel_line
+    when 'c' then interrupt
     when 'l' then clear
     when 'u' then @input.clear
     when 'v' then @input.insert(Clipboard.text.split("\n")[0].to_s)
+    end
+  end
+
+  # Ctrl+C stops what runs: the program, or else the network command, or else tcpdump
+  def interrupt
+    program = @program
+    if program
+      @typed_ahead.clear
+      program.stop
+    elsif following?
+      stop_following
+    elsif dumping?
+      stop_dump
+    else
+      cancel_line
     end
   end
 
@@ -289,9 +318,18 @@ class Terminal < App
     @input.clear
   end
 
+  # Enter. While a program runs the line waits for its end, as in any terminal.
   def submit
     line = @input.text.dup
     @input.clear
+    if running?
+      @typed_ahead << line
+    else
+      enter(line)
+    end
+  end
+
+  def enter(line)
     history.add(line)
     puts_line(@prompt + line, Theme::DIM)
     Serial.log "shell: #{line}"
@@ -301,6 +339,9 @@ class Terminal < App
 
   def closed
     RubyOS.stdout_sink = nil if RubyOS.stdout_sink == self
+    @typed_ahead.clear
+    @program&.stop
+    stop_dump if dumping?
   end
 
   # ---- Tab: the word before the cursor is completed ----
@@ -340,20 +381,57 @@ class Terminal < App
     puts_line('Fluxpinel. Try: files, wm.notify("hi"), ps, spawn, open_app("Terminal"), Port. exit leaves.', Theme::DIM)
   end
 
+  # ---- programs: a file or an irb line runs as a task, and the window goes on ----
+
+  def running? = !@program.nil?
+
   def feed_irb(line)
-    reply = Fluxpinel.run_line(@session, line)
-    RubyOS.wm.drain_stdout
-    if reply
-      at = reply.rindex("\n")
-      puts_line(reply_text(reply[0, at]), reply_color(reply)) if at && at > 0
-      @prompt = "#{at ? reply[at + 1, reply.size] : reply} "
-      @prompt = @prompt.sub('  ', ' ')
+    irb_line = IrbLine.new(@session, line, self).start
+    @irb_line = irb_line
+    @program = irb_line
+  end
+
+  # every frame while a program runs: its end is printed, then what was typed meanwhile runs
+  def follow_program
+    program = @program
+    return if program.nil? || !program.done?
+
+    irb_line = @irb_line
+    @program = nil
+    @irb_line = nil
+    if irb_line
+      show_reply(irb_line)
     else
-      @irb = false
-      @session = nil
-      @prompt = 'ruby> '
-      retitle
+      show_outcome(program)
     end
+    enter(@typed_ahead.shift) until running? || @typed_ahead.empty?
+    changed
+  end
+
+  def show_reply(irb_line)
+    return restart_session if irb_line.state == Program::KILLED
+    return leave_irb if irb_line.session_closed
+
+    reply = irb_line.reply
+    at = reply.rindex("\n")
+    puts_line(reply_text(reply[0, at]), reply_color(reply)) if at && at > 0
+    @prompt = "#{at ? reply[at + 1, reply.size] : reply} "
+    @prompt = @prompt.sub('  ', ' ')
+  end
+
+  # The line's task was ended (kill, System Monitor) in the middle of the
+  # line, and the session with it: a new one takes its place.
+  def restart_session
+    @session = Fluxpinel.session
+    @prompt = 'fx> '
+    puts_line('The line was killed. This is a new session: its local variables are gone.', Theme::YELLOW)
+  end
+
+  def leave_irb
+    @irb = false
+    @session = nil
+    @prompt = 'ruby> '
+    retitle
   end
 
   # an error reads "message (Class)"; Ctrl+C reads as in irb
@@ -368,7 +446,7 @@ class Terminal < App
     return if command.nil?
 
     ran_system?(command, args) || ran_files?(command, args) || ran_network?(command, args) ||
-      ran_demo?(command, args) ||
+      ran_capture?(command, args) || ran_demo?(command, args) || ran_live?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
     RubyOS.wm.drain_stdout
@@ -437,18 +515,21 @@ class Terminal < App
   # runs a Ruby file in the interpreter, as F5 in Code does
   def run_file(name)
     source = file_text(name)
-    started = Port.ticks
-    result = Fluxpinel.run(source)
-    RubyOS.wm.drain_stdout
-    puts_line("=> #{result.inspect}", Theme::GREEN)
-    puts_line("ran #{name} in #{(Port.ticks - started) * 10} ms", Theme::DIM)
-  rescue Interrupt => e # Ctrl+C
-    RubyOS.wm.drain_stdout
-    puts_line("^C  Interrupt: #{e.message}", Theme::YELLOW)
-  # everything user code can raise; left uncaught, any of them would end the kernel
-  rescue ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
-    RubyOS.wm.drain_stdout
-    puts_line("#{e.class}: #{e.message}", Theme::YELLOW)
+    return open_live(name, source) if LiveCode.live?(source)
+
+    @program_file = name
+    @program = Program.new("run #{name}", source, self).start
+  end
+
+  def show_outcome(program)
+    case program.state
+    when Program::FINISHED
+      puts_line("=> #{program.value}", Theme::GREEN)
+      puts_line("ran #{@program_file} in #{program.ticks * 10} ms", Theme::DIM)
+    when Program::STOPPED then puts_line("^C  Interrupt: #{program.error_message}", Theme::YELLOW)
+    when Program::KILLED then puts_line("#{@program_file}: killed", Theme::YELLOW)
+    else puts_line("#{program.error_class}: #{program.error_message}", Theme::YELLOW)
+    end
   end
 
   def ran_demo?(command, args)

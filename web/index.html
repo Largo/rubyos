@@ -5,6 +5,13 @@
 <title>RubyOS in the browser</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="An operating system written in Ruby, compiled to WebAssembly: a desktop, a Ruby editor, a music player and more.">
+<!-- what a post that links here shows; a share link (#code=...) keeps this preview -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="RubyOS: an operating system written in Ruby, in your browser">
+<meta property="og:description" content="A desktop, a Ruby editor and a live Ruby prompt, compiled by Spinel to WebAssembly. A link can carry a Ruby program that opens in its editor.">
+<meta property="og:url" content="https://largo.github.io/rubyos/">
+<meta property="og:image" content="https://largo.github.io/rubyos/screenshot.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,7 +29,8 @@
   <p class="hint">Click the screen, then use the mouse and keyboard. Double-click an icon to open an app.
     <button id="paste" type="button" title="Puts your clipboard's text into RubyOS and pastes it there">Paste from my clipboard</button>
     <button id="fullscreen" type="button">Full screen</button>
-    What you copy inside RubyOS goes to your clipboard too.</p>
+    What you copy inside RubyOS goes to your clipboard too.
+    In Code, Share (F8) copies a link that opens your program here for someone else: it is shown to them, not run.</p>
   <h2>What is different from the PC</h2>
   <p>The window manager, the apps, the drivers, the scheduler and the live Ruby prompt are the same
     code. The drivers find a screen, a clock, a sound card, a hard disk and a network card. The disk is kept in this

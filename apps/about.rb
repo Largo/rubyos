@@ -10,6 +10,8 @@ class About < App
   MEMORY_H = 46
   CREDITS_TOP = MEMORY_TOP + MEMORY_H + 18
   REFRESH_TICKS = 100 # the memory figures, once a second
+  TOUR_W = 132 # the button in the banner
+  TOUR_H = 30
 
   RUBY_PARTS = ['Drawing, fonts, window manager', 'Keyboard and mouse drivers',
                 'Sound card driver and synthesizer', 'PCI, the clock, the scheduler, files',
@@ -48,6 +50,18 @@ class About < App
     invalidate
   end
 
+  # ---- the tour (apps/tour.rb): the button in the banner, or T ----
+
+  def tour_button = [width - MARGIN - TOUR_W, 20, TOUR_W, TOUR_H]
+
+  def mouse(event)
+    Tour.start if event.kind == 'down' && UI.inside?(tour_button, event.x, event.y)
+  end
+
+  def key(event)
+    Tour.start if event.name == 't'
+  end
+
   def memory_line
     used = HW.hw_stat(1) >> 20
     total = HW.hw_stat(0) >> 20
@@ -78,6 +92,8 @@ class About < App
     canvas.text(left, 20, 'RubyOS', Theme::TEXT, Gfx::HUGE)
     canvas.text(left + 4, 88, "Version #{RubyOS::VERSION}   •   x86-64   •   an operating system in Ruby",
                 Theme::DIM, Gfx::SMALL)
+    x, y, w, h = tour_button
+    canvas.button(x, y, w, h, 'Take the tour  (T)', primary: true) if x > left + 230
   end
 
   def draw_card(canvas, x, w, heading, color, parts)

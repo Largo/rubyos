@@ -25,6 +25,11 @@ end
 
 require_relative '../lib/ata'
 require_relative '../lib/rubyfs'
+# the live apps a new disk starts with (apps/live_examples.rb): none here
+module LiveExamples
+  FILES = [].freeze
+end
+
 require_relative '../lib/files'
 
 class MemoryDisk
