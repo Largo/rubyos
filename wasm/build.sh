@@ -42,5 +42,6 @@ $EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/fiber_jspi.o" "$B/rt.a" -lm \
   -sENVIRONMENT=worker -sMODULARIZE -sEXPORT_NAME=createRubyOS \
   -sSTACK_SIZE=8MB -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB \
   -o "$B/site/rubyos.js"
+# enough of web/ to try it: python3 -m http.server will not do, the page needs the headers of web/serve.py
 cp web/index.html web/native.js web/desktop.js web/kernel-worker.js web/style.css web/coi-serviceworker.js "$B/site/"
 ls -l "$B/site"

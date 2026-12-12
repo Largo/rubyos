@@ -12,6 +12,7 @@
  * (lib/host_link.rb), as it does for the PC kernel in QEMU.
  */
 #include <emscripten.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,10 @@
 
 static uint8_t *screen;              /* the framebuffer, and HostLink's mailbox behind it */
 static int32_t wake;                 /* the page notifies this cell when there is input */
+static volatile int32_t timer_due;   /* the page sets this a few times a second: the timer interrupt */
+extern volatile int sp_sig_pending_flag; /* the runtime's "look at the signals" flag, set by the page with it */
+static uint8_t pit_answer[3];        /* the timer's latched status and count, for the next reads */
+static int pit_answers;
 static uint32_t pci_address;
 static int cmos_register;
 static char serial_line[512];
@@ -33,8 +38,8 @@ static int serial_length;
 
 EM_JS(void, host_log, (const char *line), { Module.kernelLog(UTF8ToString(Number(line))); });
 /* tells the page where the screen and the cell to wake the kernel by are */
-EM_JS(void, host_screen_ready, (void *screen_address, void *wake_cell), {
-  Module.screenReady(wasmMemory, Number(screen_address), Number(wake_cell));
+EM_JS(void, host_screen_ready, (void *screen_address, void *wake_cell, void *timer_cell, void *signal_cell), {
+  Module.screenReady(wasmMemory, Number(screen_address), Number(wake_cell), Number(timer_cell), Number(signal_cell));
 });
 EM_JS(void, host_reboot, (void), { Module.reboot(); });
 EM_JS(int, host_stdout_byte, (void), { return Module.stdoutBytes.length ? Module.stdoutBytes.shift() : -1; });
@@ -72,6 +77,21 @@ static uint32_t pci_read(void) {
   return 0;
 }
 
+#define PIT_RELOAD (1193182 / 100)    /* the divisor RubyOS.main programs: 100 ticks a second */
+
+/* The timer chip's read-back of channel 0: how far into the current tick we
+   are, as its counter shows it (it counts down by two, twice a tick, and the
+   status says which half). System Monitor measures idle time with it. */
+static void pit_latch(void) {
+  double into_tick = fmod(emscripten_get_now(), 10) / 10;
+  int first_half = into_tick < 0.5;
+  int count = PIT_RELOAD - (int)(2 * (first_half ? into_tick : into_tick - 0.5) * PIT_RELOAD);
+  pit_answer[0] = first_half ? 0x80 : 0;
+  pit_answer[1] = count & 0xFF;
+  pit_answer[2] = count >> 8;
+  pit_answers = 3;
+}
+
 static void serial_write(int byte) {
   if (byte != '\n' && serial_length < (int)sizeof serial_line - 1) { serial_line[serial_length++] = byte; return; }
   serial_line[serial_length] = 0;
@@ -79,11 +99,24 @@ static void serial_write(int byte) {
   host_log(serial_line);
 }
 
+/* The timer interrupt, as far as there is one. On the PC the timer delivers
+   SIGALRM a few times a second, and the interpreter's trap looks whether
+   Ctrl+C was pressed (Fluxpinel::STOP_TRAP). Nothing can interrupt a wasm
+   thread, so the page raises two flags in the shared memory instead, and the
+   runtime's next safe point calls this (wasm/build-rt.sh). */
+void rubyos_host_signals(void) {
+  struct sigaction current;
+  if (!__atomic_exchange_n(&timer_due, 0, __ATOMIC_SEQ_CST)) return;
+  if (sigaction(SIGALRM, NULL, &current) != 0) return;
+  if (current.sa_handler != SIG_DFL && current.sa_handler != SIG_IGN) current.sa_handler(SIGALRM);
+}
+
 /* ---- the hardware, as seen by Ruby through ffi_func ---- */
 
 void hw_outb(long port, long value) {
   if (port == 0x3F8) serial_write(value);
   else if (port == 0x70) cmos_register = value & 0x7F;
+  else if (port == 0x43 && value == 0xC2) pit_latch();
   else if (port == 0x64 && value == 0xFE) host_reboot();
 }
 
@@ -91,6 +124,7 @@ long hw_inb(long port) {
   switch (port) {
   case 0x3FD: return 0x20;           /* serial: ready to send */
   case 0x71: return cmos_read();
+  case 0x40: return pit_answers ? pit_answer[3 - pit_answers--] : 0;
   case 0x60: case 0x64: return 0;    /* PS/2: nothing waiting; input comes through HostLink */
   default: return 0xFF;              /* nothing there: an empty bus reads ones (no disk, no sound card) */
   }
@@ -111,8 +145,14 @@ void hw_poke64(long address, long value) { *(volatile uint64_t *)address = value
 
 void hw_sti(void) {}
 long hw_ticks(void) { return (long)(emscripten_get_now() / 10); } /* 100 a second, as the PC's timer */
-/* until the next tick of the 100 Hz timer, or until the page has input */
-void hw_hlt(void) { __atomic_store_n(&wake, 0, __ATOMIC_SEQ_CST); host_sleep(&wake, 10 - fmod(emscripten_get_now(), 10)); }
+/* Sleeps until the next tick of the 100 Hz timer, as hlt until the timer's
+   interrupt, or until the page has input. */
+void hw_hlt(void) {
+  long tick = hw_ticks();
+  __atomic_store_n(&wake, 0, __ATOMIC_SEQ_CST);
+  while (hw_ticks() == tick && !__atomic_load_n(&wake, __ATOMIC_SEQ_CST))
+    host_sleep(&wake, 10.5 - fmod(emscripten_get_now(), 10));
+}
 long hw_key(void) { return -1; }
 long hw_mouse(void) { return -1; }
 
@@ -121,7 +161,7 @@ long hw_map(long physical, long length) {
   (void)physical;
   if (!screen) {
     screen = calloc(1, length);
-    host_screen_ready(screen, &wake);
+    host_screen_ready(screen, &wake, (void *)&timer_due, (void *)&sp_sig_pending_flag);
   }
   return (long)screen;
 }

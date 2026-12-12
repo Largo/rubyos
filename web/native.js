@@ -8,6 +8,9 @@ const log = document.getElementById('log');
 let memory = null; // the kernel's WebAssembly.Memory
 let screen = 0;    // the framebuffer's address in it
 let wake = 0;      // the cell the kernel sleeps on
+let timer = 0;     // the cells that are its timer interrupt (wasm/web.c)
+let signal = 0;
+const TIMER_MS = 160; // six times a second, as kernel.c delivers SIGALRM on the PC
 
 function supported() {
   if (typeof WebAssembly.Suspending !== 'function' || !self.crossOriginIsolated) return false;
@@ -17,6 +20,14 @@ function supported() {
   } catch {
     return false;
   }
+}
+
+// The kernel's thread cannot be interrupted. Its safe points look at these two cells, and that
+// is how Ctrl+C reaches a program that never yields.
+function raiseTimer() {
+  const cells = new Int32Array(memory.buffer);
+  Atomics.store(cells, timer / 4, 1);
+  Atomics.store(cells, signal / 4, 1);
 }
 
 function boot() {
@@ -31,7 +42,8 @@ function boot() {
     if (data.log !== undefined) {
       log.textContent += `${data.log}\n`;
     } else if (data.screen !== undefined) {
-      ({ memory, screen, wake } = data);
+      ({ memory, screen, wake, timer, signal } = data);
+      setInterval(raiseTimer, TIMER_MS);
     } else if (data.reboot) {
       location.reload();
     } else if (data.error) {
