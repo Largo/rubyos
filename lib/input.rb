@@ -187,13 +187,21 @@ class Mouse
     wait_read
     @size = HW.hw_inb(0x60) == 3 ? 4 : 3
     command(0xF4)
+    HW.hw_inb(0x60) while HW.hw_inb(0x64) & 1 != 0 # nothing of the answers may be left for the interrupt
   end
+
+  ACK = 0xFA
+
+  # Can a packet begin with this byte? Bit 3 of the first byte is always set.
+  # An ACK left over from setup has it set too, and read as a first byte it
+  # would be a jump of the pointer with the right button down.
+  def self.first_byte?(byte) = (byte & 8) != 0 && byte != ACK
 
   # reads the queued bytes; answers true when something changed
   def poll
     changed = false
     while (b = HW.hw_mouse) >= 0
-      next if @packet.empty? && (b & 8) == 0 # resynchronize
+      next if @packet.empty? && !Mouse.first_byte?(b) # resynchronize
 
       @packet << b
       next if @packet.size < @size
