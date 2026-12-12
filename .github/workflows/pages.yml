@@ -16,6 +16,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+      - run: gem install rubocop -v 1.92.2 --no-document
+      - run: rubocop
+      - run: ruby test/rubyfs_test.rb
+
   build:
     runs-on: ubuntu-24.04
     steps:

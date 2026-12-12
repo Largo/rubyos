@@ -74,7 +74,7 @@ task and not the system.
 
 ## What is Ruby and what isn't
 
-About 9,800 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
+About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
 
 | Files | What they do |
 |-------|--------------|
