@@ -3,11 +3,12 @@
 require_relative 'terminal'
 
 module Apps
-  NAMES = ['Terminal'].freeze
+  NAMES = %w[Terminal Music].freeze
 
   def self.make(name)
     case name
     when 'Terminal' then Terminal.new
+    when 'Music' then Music.new
     end
   end
 end
