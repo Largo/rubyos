@@ -167,13 +167,13 @@ class Notes < App
     when 'a' then @buffer.select_all
     when 'c' then copy
     when 'x' then cut
-    when 'v' then @buffer.insert(CodeClipboard.text) unless CodeClipboard.text.empty?
+    when 'v' then @buffer.insert(Clipboard.text) unless Clipboard.text.empty?
     when 'z' then @buffer.undo
     end
   end
 
   def copy
-    CodeClipboard.text = @buffer.selected_text if @buffer.selection?
+    Clipboard.text = @buffer.selected_text if @buffer.selection?
   end
 
   def cut
