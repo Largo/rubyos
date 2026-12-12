@@ -15,7 +15,9 @@ createRubyOS({
   printErr: (text) => postMessage({ log: text }),
   kernelLog: (line) => postMessage({ log: line }),
   reboot: () => postMessage({ reboot: true }),
-  screenReady: (memory, screen, wake, timer, signal) => postMessage({ memory, screen, wake, timer, signal }),
+  screenReady: (memory, screen, wake, timer, signal, sound) => {
+    postMessage({ memory, screen, wake, timer, signal, sound });
+  },
   preRun: [(module) => {
     module.ENV.SPINEL_FIBER_STACK = fiberStack;
     // a Fiber's first run: on a stack of its own that JSPI can suspend (wasm/fiber_jspi.c)

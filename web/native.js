@@ -3,6 +3,9 @@
 // into it. The worker never returns to its event loop while the kernel runs,
 // so everything between the two goes through that memory.
 import { WIDTH, HEIGHT, connect, showStatus } from './desktop.js';
+import { connectSound, soundLevel } from './sound.js';
+
+window.rubyosSoundLevel = soundLevel; // for tests
 
 const log = document.getElementById('log');
 let memory = null; // the kernel's WebAssembly.Memory
@@ -43,6 +46,7 @@ function boot() {
       log.textContent += `${data.log}\n`;
     } else if (data.screen !== undefined) {
       ({ memory, screen, wake, timer, signal } = data);
+      connectSound(memory, data.sound);
       setInterval(raiseTimer, TIMER_MS);
     } else if (data.reboot) {
       location.reload();

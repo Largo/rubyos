@@ -88,7 +88,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
-| `wasm/` | The WebAssembly port: the machine the drivers see in the browser, Fibers by JSPI ([below](#in-the-browser)) |
+| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card), Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
 hardware through small functions such as `hw_outb` and `hw_poke32`; drivers are Ruby on top.
@@ -159,8 +159,8 @@ and by Emscripten to WebAssembly instead of x86-64. Nothing is emulated, so the 
 second after the download, and apps open at once.
 
 `wasm/web.c` takes the place of `kernel.c` and `boot.S`. It is the machine the Ruby drivers talk to: a
-screen in memory, the hardware clock, the timer chip, and "nothing there" for every other I/O port. So
-the drivers find no disk and no sound card: files are lost when the page is reloaded, and Music is silent.
+screen in memory, the hardware clock, the timer chip, a sound card, and "nothing there" for every other
+I/O port. So the drivers find no disk: files are lost when the page is reloaded.
 
 | What a kernel needs | On the PC | In the browser |
 |---------------------|-----------|----------------|
@@ -168,6 +168,7 @@ the drivers find no disk and no sound card: files are lost when the page is relo
 | 64-bit Integers (pixels are 0xAARRGGBB) | x86-64 | 64-bit WebAssembly memory |
 | Waiting for the next interrupt | `hlt` | the kernel runs in a worker and sleeps with `Atomics.wait` |
 | Screen and input | the VGA card, PS/2 | the page shares the worker's memory, draws from it and writes events into HostLink's ring |
+| Sound | QEMU's AC97 card | `wasm/sound.c` is an AC97 card as far as `lib/ac97.rb` uses one; the page plays its buffers with WebAudio (`web/sound.js`) |
 | Ctrl+C for a running program | the timer interrupt | the page sets a flag in the shared memory six times a second |
 | Deep recursion | a guard page, then SystemStackError | the interpreter runs on a JSPI stack of its own, whose overflow the caller survives |
 
