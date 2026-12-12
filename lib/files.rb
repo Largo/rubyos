@@ -111,6 +111,7 @@ class FileStore
   # ---- at boot ----
 
   def load_or_start_fresh
+    started = HW.hw_ticks
     case @volume.mount
     when RubyFS::READY then @volume.formatted_now? ? start_on_new_disk : load_from_disk
     when RubyFS::NO_DISK then nil
@@ -119,7 +120,7 @@ class FileStore
     else notify('The disk does not answer: files stay in memory')
     end
     create_default_files unless persistent?
-    Serial.log "files: #{storage}, #{@files.size} files"
+    Serial.log "files: #{storage}, #{@files.size} files, #{(HW.hw_ticks - started) * 10} ms"
   end
 
   def start_on_new_disk

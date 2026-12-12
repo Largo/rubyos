@@ -42,7 +42,7 @@ class Terminal < App
     @scroll = 0
     @blink = 0
     @open = false
-    puts_line(RubyOS.files.read('motd'), Theme::DIM)
+    puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd') # it can be deleted for good now
     puts_line('Type help, or irb for a live Ruby prompt.', Theme::DIM)
   end
 
