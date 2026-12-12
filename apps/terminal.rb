@@ -36,6 +36,9 @@ class Terminal < App
     'irb' => ['', 'a live Ruby prompt on the running kernel (exit leaves)'],
     'run' => ['FILE', 'run a Ruby file and show what it prints and its value'],
     'edit' => ['FILE', 'open a file in Code'],
+    'install' => ['FILE', 'put a live app (a file with class X < App) into the start menu'],
+    'uninstall' => ['FILE', 'take a live app out of the start menu'],
+    'examples' => ['', 'write the example live apps and sketches again'],
     'open' => ['APP', 'start an app: open Clock'],
     'ls' => ['', 'the files and their sizes'],
     'cat' => ['FILE', 'print a file'],
@@ -67,7 +70,7 @@ class Terminal < App
   COMMANDS = HELP.keys.freeze
   # what Tab completes at the irb prompt
   IRB_WORDS = %w[files wm ps kill open_app notify spawn pause fetch exit puts RubyOS Port Clock PCI Fiber].freeze
-  FILE_COMMANDS = %w[run edit cat cp mv rm write].freeze
+  FILE_COMMANDS = %w[run edit cat cp mv rm write install uninstall].freeze
 
   CELL_H = 18
   PAD_X = 12
@@ -435,7 +438,7 @@ class Terminal < App
     return if command.nil?
 
     ran_system?(command, args) || ran_files?(command, args) || ran_network?(command, args) ||
-      ran_demo?(command, args) ||
+      ran_demo?(command, args) || ran_live?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
     RubyOS.wm.drain_stdout
@@ -503,8 +506,11 @@ class Terminal < App
 
   # runs a Ruby file in the interpreter, as F5 in Code does
   def run_file(name)
+    source = file_text(name)
+    return open_live(name, source) if LiveCode.live?(source)
+
     @program_file = name
-    @program = Program.new("run #{name}", file_text(name), self).start
+    @program = Program.new("run #{name}", source, self).start
   end
 
   def show_outcome(program)

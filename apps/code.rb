@@ -331,6 +331,8 @@ class Code < App
   def request_run
     return if running?
 
+    return run_live_buffer if LiveCode.live?(@buffer.text)
+
     @output.clear
     @output.columns = [(width - (2 * MARGIN)) / @char_w, 20].max
     @error_line = -1
@@ -342,6 +344,7 @@ class Code < App
 
   def tick
     finish_run if running?
+    tick_live
     tick_blink
   end
 

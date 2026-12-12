@@ -100,6 +100,8 @@ class Scheduler
     @tasks = []
     @next_pid = 1
     @interpreter_depth = 0
+    @live_depth = 0
+    @live_call_started = 0
     @trap_set = false
     @stoppable_task = false
     @step_started = 0
@@ -161,6 +163,21 @@ class Scheduler
     @interpreter_depth -= 1
   end
 
+  # Around a call into a live app (LiveApp): short as a rule, so Ctrl+C
+  # stays "copy" until the call has run for PATIENCE ticks.
+  def enter_live_call
+    set_stop_trap
+    if @live_depth == 0
+      @live_call_started = HW.hw_ticks
+      watch_from(@live_call_started) if @interpreter_depth == 0
+    end
+    @live_depth += 1
+  end
+
+  def leave_live_call
+    @live_depth -= 1
+  end
+
   # the trap is the interpreter's: set before the first program, it stays
   def set_stop_trap
     return if @trap_set
@@ -188,6 +205,7 @@ class Scheduler
 
   def stoppable_now?
     return true if @interpreter_depth > 0
+    return HW.hw_ticks - @live_call_started > PATIENCE if @live_depth > 0
 
     @stoppable_task && HW.hw_ticks - @step_started > PATIENCE
   end

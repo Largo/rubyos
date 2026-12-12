@@ -119,6 +119,8 @@ What users expect of every app:
   `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
   to receive the output. The interpreter sees the compiled classes
   (`RubyOS`, `Canvas`, `Port`...).
+- `Fluxpinel.call(object, 'name', [arguments])` calls a method of an object the interpreter made
+  (the value of an `eval`), `nil` for no arguments. This is how a live app gets its events (below).
 - `Program.new(name, source, self).start` (`lib/program.rb`) runs a program the user wrote
   as a task of its own: the timer takes the CPU from it every hundredth of a second or two, so
   the desktop and your app go on. Use it for anything that may loop. What the program prints
@@ -136,6 +138,60 @@ What users expect of every app:
   once, for code that holds the CPU and so gets no frame.
 - In an interpreted task, compiled code that has to wait may call `Fiber.yield` in a loop
   (`RubyOS.sched.in_interpreted_task?` says whether it is in one; `Network#wait_for` does this).
+
+## Live apps (`lib/live.rb`)
+
+An app does not have to be compiled into the kernel. Open a file with a class derived from `App`
+in Code and press **F5**: the interpreter evaluates the file and the class gets a real window. The
+window manager, the compositor and `Canvas` stay compiled; `LiveApp`, a compiled `App`, owns the
+window and passes `draw`, `key`, `mouse`, `tick`, `resized`, `closed` and `open_file` on to the
+interpreter's object with `Fluxpinel.call(object, 'method', [arguments])`. Both sides share one heap, so
+the `canvas` the app draws on is the window's own, not a copy. The `Notes` example above runs
+this way unchanged, and `scribble.rb` on a new disk is one to try.
+
+- **F5 again** changes the window that Code opened: it goes on with a new object of the changed class
+  (what the old object held in its instance variables is gone). `run FILE` in the Terminal opens a live
+  app too.
+- **`install FILE`** in the Terminal puts the app into the start menu and onto the desktop, with the
+  `icon_glyph` and `icon_color` of its class and its title as the name (up to a dash, so
+  "Scribble — 3 strokes" is Scribble); `uninstall FILE` takes it out. The file names are kept in
+  the file `installed-apps`, and the file of an app is read again each time the app is started.
+- **Errors.** An exception in a method of the app stops the app, not the desktop: the window shows
+  the error and its line, and so does Code's output pane. A new version that fails before it has drawn
+  once gives the window back to the version before, with the error in a strip at the bottom.
+  Ctrl+C stops a method that has run for more than half a second.
+
+A **sketch** is the short form, for drawings that move. A file with `def draw(canvas, time)` at the
+start of a line, and no class derived from `App`, becomes the body of an app whose `draw` runs about
+30 times a second, `time` in seconds since the window opened:
+
+```ruby
+def draw(canvas, time)
+  canvas.clear(Theme::WINDOW)
+  canvas.circle(width / 2, (height / 2) + (Math.sin(time * 3) * 80), 20, Theme.accent)
+end
+```
+
+After F5, the window follows the text: 0.4 s after the last key the file is evaluated again, and
+`time` runs on. `mouse_x`, `mouse_y` (nil before the pointer was in the window, -1 after it left) and
+`mouse_down` say where the pointer is; other methods and constants of the file belong to the sketch.
+`orbits.rb` on a new disk is one. `examples` in the Terminal writes both example files again.
+
+What differs from a compiled app:
+
+- A script cannot derive from a compiled class, so the file is evaluated inside `module Live`, where
+  `App` is an interpreted copy of `lib/app.rb`. The class is `Live::Scribble`; a `class` line must
+  read `class Name < App` to be found. Methods defined outside the classes are there for all of them.
+- The interpreter sees the kernel's classes and their public methods, but not its constants. `Theme`'s
+  colors and `Gfx`'s fonts are told to it by name (`LivePrelude`); `test/live_prelude_check.rb` checks
+  that the list and the copy of `App` are complete. Other constants (`Window::TITLE_H`, `UI::FOCUS`)
+  are not there.
+- Speed: every call across the bridge costs well under a microsecond on the PC, but the app's own Ruby is
+  interpreted. A few hundred drawing calls per frame are fine; a loop over every pixel is not.
+  Leave the pixels to `Canvas`.
+- Multitasking stays cooperative: while a method of a live app runs, nothing else does.
+- A file whose class has the name of a compiled class (`Notes`) is fine, but `Live::` hides nothing
+  else: `RubyOS`, `Canvas`, `Port` are the kernel's own, and a live app can break them as irb can.
 
 ## Drawing (`lib/gfx.rb`)
 
