@@ -146,6 +146,18 @@ class RubyFSTest < Minitest::Test
     assert_equal store['fits'], again['fits']
   end
 
+  def test_a_file_left_out_is_announced_once_however_often_it_is_retried
+    store = boot
+    store['huge'] = 'x' * (store.disk_free_bytes + 1)
+    store.delete('motd')
+    store.delete('todo')
+    store.flush
+    assert_equal 1, toasts.count('Disk full: huge is only in memory')
+    store['huge'] = 'x' * (store.disk_free_bytes + 1)
+    store.flush
+    assert_equal 2, toasts.count('Disk full: huge is only in memory')
+  end
+
   def test_a_file_left_out_is_saved_once_there_is_room
     store = boot
     store['fill'] = 'y' * store.disk_free_bytes

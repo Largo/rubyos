@@ -56,7 +56,8 @@ About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C an
 | `lib/gfx.rb`, `lib/wm.rb`, `lib/wallpaper.rb` | Drawing, text, the window manager and the wallpaper |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
-| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, in-memory files, interrupt controller and timer setup |
+| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 
@@ -135,7 +136,11 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 - Ruby libraries that need C, such as `set`, `json` and `date`, do not load at the prompt, because
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
-- Files live in memory and are lost on reboot. There is no disk or network driver.
+- Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them
+  are held in memory too. No directories, at most 128 files and 64 MB. A change reaches the disk
+  a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
+  Without a disk, as in the browser, files are lost on reboot. More in [docs/DISK.md](docs/DISK.md).
+- There is no network driver.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

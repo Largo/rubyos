@@ -22,6 +22,7 @@ class FileStore
     @files = {}
     @changed = [] # names to save to the disk or to remove from it, oldest first
     @left_out = [] # names the disk had no room for
+    @told_left_out = [] # those of them the user has been told about
     @notices = [] # for the desktop, once there is one
     @desktop_up = false
     load_or_start_fresh
@@ -36,11 +37,13 @@ class FileStore
 
   def []=(name, text)
     @files[name] = text
+    @told_left_out.delete(name)
     changed(name)
   end
 
   def delete(name)
     text = @files.delete(name)
+    @told_left_out.delete(name)
     changed(name)
     text
   end
@@ -101,6 +104,7 @@ class FileStore
   def format_disk
     @changed.clear
     @left_out.clear
+    @told_left_out.clear
     @volume.format
     @files.each_key { |name| changed(name) }
     storage
@@ -188,9 +192,12 @@ class FileStore
     end
   end
 
-  # to try again when a removal has made room
+  # to try again when a removal has made room; the user hears of it once
   def leave_out(name, reason)
     @left_out << name
+    return if @told_left_out.include?(name)
+
+    @told_left_out << name
     notify("#{reason}: #{name} is only in memory")
   end
 

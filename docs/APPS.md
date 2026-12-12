@@ -63,7 +63,10 @@ end
 
 - `RubyOS.launch('Notes')`, `RubyOS.open_file('Code', 'hello.rb')`
 - `RubyOS.wm.notify('Saved')` shows a toast.
-- `RubyOS.files`: an in-memory file store. `[]`, `read`, `[]=`, `names`, `exist?`, `delete`.
+- `RubyOS.files`: the files, by name. `[]`, `read`, `[]=`, `names`, `exist?`, `delete`. They are in
+  memory, and a change is written to the disk a moment later, if there is one: `persistent?`,
+  `storage` (a few words for a status bar), `unsaved?` ([DISK.md](DISK.md)).
+- `RubyOS.reboot` saves what is not on the disk yet, then resets the machine.
 - `RubyOS.sched.spawn('name') { ... Fiber.yield ... }`: a cooperative task.
   Everything shares one CPU: a long loop in `tick` freezes the desktop.
 - `Clock.hm`, `Clock.year` etc. read the hardware clock; `Port.ticks` counts 10 ms.
@@ -121,6 +124,8 @@ pressed; `~text` is typed without Enter; `!click X Y` / `!dclick X Y` click
 at screen coordinates; `!sendkey f5` (or `ctrl-s`, `ret`, `up`...) sends a key;
 `!sleep N`; `!shot NAME` saves `NAME.ppm`. The serial log (`Serial.log` and
 crashes) goes to `NAME.log`, the sound card's output to `NAME.wav`.
+Files written in one run are there in the next: the disk is `build/disk.img`. Delete it for a fresh
+one, or pass `-e RUBYOS_DISK=/os/build/other.img` or `-e RUBYOS_DISK=none`.
 Desktop icons sit in a column at x = 66, y = 46 + 92 × index (7 per column, next column
 104 px to the right), in `Apps::NAMES` order;
 the start menu button is at (28, 696). The screen is 1280 × 720.
