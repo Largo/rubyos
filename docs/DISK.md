@@ -12,6 +12,9 @@ RubyOS keeps its files on the first IDE disk, if there is one. Three pieces, all
 is missing (`RUBYOS_DISK=path` names another one, `RUBYOS_DISK=none` boots without a disk). By hand:
 `-drive file=build/disk.img,format=raw,if=ide`.
 
+`tools/rubyfs.rb IMAGE ls | cat NAME | put NAME | rm NAME` reads and changes an image from the host
+with the same `lib/rubyfs.rb`, while RubyOS is not running on it (like RubyOS, it formats a blank image).
+
 ## What happens when
 
 - **Boot.** `FileStore` mounts the disk and reads every file into memory. Apps only ever work on
@@ -119,8 +122,12 @@ blocks stay as they are until a file of that name is saved or deleted.
   more files than memory.
 - One disk, the master on the primary IDE channel. No partitions: the volume starts at sector 0.
 - No directories, dates or permissions. 128 files, names up to 48 bytes, 64 MB.
-- Transfers are polled PIO, a 16-bit word at a time: under emulation about a block per scheduler
-  round when writing behind.
+- Transfers are polled PIO, a 16-bit word at a time, a 4 KB block per scheduler round when writing
+  behind. Measured in QEMU with an emulated CPU on a busy host: mounting and loading 5 files
+  (40 KB) took 140 ms at boot, formatting a blank 16 MB disk 200 ms. Loading happens before the
+  desktop is drawn, so many megabytes of files make the boot longer.
+- A change is on the disk a moment later, not at once: `reboot` and Restart wait for it, closing
+  the QEMU window in that moment loses the change (never the older version of the file).
 - Ending the `disk` task in the System Monitor stops writing behind until the next reboot command
   (which still flushes).
 

@@ -96,6 +96,11 @@ releases it) with sound. Without, it runs QEMU in Docker and serves the screen o
 qemu-system-x86_64 -m 512 -kernel build/rubyos.elf -vga std -audiodev sdl,id=snd -device AC97,audiodev=snd
 ```
 
+`run.sh` and `drive.sh` attach `build/disk.img`, a 16 MB disk that they create blank and RubyOS
+formats on first boot; your files stay on it. By hand, add `-drive file=build/disk.img,format=raw,if=ide`.
+`RUBYOS_DISK=none ./run.sh` boots without one. `tools/rubyfs.rb build/disk.img ls` lists the files
+from the host (also `cat`, `put`, `rm`).
+
 QEMU emulates the CPU unless you add `-accel kvm` on Linux, which is much faster. Emulated, the
 desktop takes from half a minute to a minute to appear.
 
