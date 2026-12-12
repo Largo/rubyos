@@ -53,11 +53,12 @@ EM_ASYNC_JS(void, context_switch, (void *from, void *to, void *entry, void *stac
  * waits for it on its own, as for a Fiber. */
 
 EMSCRIPTEN_KEEPALIVE void rubyos_guarded_enter(void (*body)(void *), void *arguments) { body(arguments); }
+EMSCRIPTEN_KEEPALIVE void rubyos_guarded_release(void *stack) { free(stack); }
 
 /* 1 when the body returned, 0 when its stack overflowed. A longjmp out of
    the body (a Ruby exception on its way to a rescue of the caller) goes on
-   in the caller. */
-EM_ASYNC_JS(int, call_on_new_stack, (void *body, void *parameters, void *stack_top), {
+   in the caller. The body's stack is given back on every way out. */
+EM_ASYNC_JS(int, call_on_new_stack, (void *body, void *parameters, void *stack, void *stack_top), {
   const saved_stack = stackSave();
   stackRestore(stack_top);
   try {
@@ -68,6 +69,7 @@ EM_ASYNC_JS(int, call_on_new_stack, (void *body, void *parameters, void *stack_t
     return 0;
   } finally {
     stackRestore(saved_stack);
+    _rubyos_guarded_release(stack);
   }
 });
 
@@ -76,9 +78,7 @@ EM_ASYNC_JS(int, call_on_new_stack, (void *body, void *parameters, void *stack_t
 int rubyos_survives(void (*body)(void *), void *arguments) {
   char *stack = malloc(GUARDED_STACK_BYTES);
   uintptr_t top = ((uintptr_t)stack + GUARDED_STACK_BYTES) & ~(uintptr_t)15;
-  int survived = call_on_new_stack((void *)(uintptr_t)body, arguments, (void *)top);
-  free(stack);
-  return survived;
+  return call_on_new_stack((void *)(uintptr_t)body, arguments, stack, (void *)top);
 }
 
 int getcontext(ucontext_t *context) { (void)context; return 0; }

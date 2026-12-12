@@ -12,6 +12,10 @@
 # A key event is KEY << 24 | scancode (set 1), then 0. A mouse event is
 # MOUSE << 24 | buttons << 16 | (wheel + 128) << 8 | clicks, then x << 16 | y;
 # clicks is the host's count for a press (2: double click), 0 otherwise.
+# A clipboard event is CLIPBOARD << 24 | count << 16 | two bytes, then four
+# more: count bytes of text for the clipboard (lib/clipboard.rb), first byte
+# highest. A count of 0 empties the clipboard, so a text arrives as one empty
+# event and then its bytes, six at a time.
 class HostLink
   SIGNATURE = 0x52624F53
   SLOTS = 256
@@ -21,6 +25,7 @@ class HostLink
   DESKTOP_UP = 2
   KEY = 1
   MOUSE = 2
+  CLIPBOARD = 3
 
   def initialize(lfb, width, height)
     @base = lfb + (width * height * 4)
@@ -52,6 +57,16 @@ class HostLink
     when KEY then keyboard.feed(head & 0xFF)
     when MOUSE
       mouse.move_to(data >> 16, data & 0xFFFF, (head >> 16) & 7, ((head >> 8) & 0xFF) - 128, head & 0xFF)
+    when CLIPBOARD then receive_clipboard((head >> 16) & 0xFF, ((head & 0xFFFF) << 32) | data)
+    end
+  end
+
+  # count bytes of the host's clipboard, the first in the highest of the six bytes
+  def receive_clipboard(count, six_bytes)
+    return Clipboard.text = +'' if count == 0
+
+    count.times do |index|
+      Clipboard.text << ((six_bytes >> (40 - (index * 8))) & 0xFF).chr
     end
   end
 end

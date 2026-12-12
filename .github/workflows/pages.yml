@@ -61,6 +61,11 @@ jobs:
       - if: steps.qemu.outputs.cache-hit != 'true'
         run: web/build-qemu.sh web/qemu
       - run: web/assemble.sh _site
+      - name: Boot the WebAssembly port in a browser
+        run: |
+          npm install --no-save playwright@1.60.0
+          npx playwright install --with-deps chromium
+          node test/browser_smoke.js _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

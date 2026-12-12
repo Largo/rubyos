@@ -3,9 +3,9 @@
  * There the kernel boots the CPU, pages memory and answers the system calls
  * of the C library. Here the browser's engine does all of that, and this
  * file only has to be the machine the Ruby drivers talk to (lib/hw.rb): a
- * screen in memory, a clock, a sound card (sound.c) and the few I/O ports
- * they ask. Nothing is
- * emulated instruction by instruction: the Ruby is compiled to WebAssembly
+ * screen in memory, a clock, a sound card (sound.c), a hard disk (disk.c)
+ * and the few I/O ports they ask. Nothing is emulated instruction by
+ * instruction: the Ruby is compiled to WebAssembly
  * and runs as such, in a worker (web/kernel-worker.js).
  *
  * The page shares the worker's memory. It draws the screen from it and
@@ -21,6 +21,7 @@
 #include <time.h>
 #include <malloc.h>
 #include "sound.h"
+#include "disk.h"
 #include <math.h>
 #include <emscripten/heap.h>
 
@@ -40,9 +41,10 @@ static int serial_length;
 
 EM_JS(void, host_log, (const char *line), { Module.kernelLog(UTF8ToString(Number(line))); });
 /* tells the page where the screen and the cell to wake the kernel by are */
-EM_JS(void, host_screen_ready, (void *screen_address, void *wake_cell, void *timer_cell, void *signal_cell, void *sound), {
+EM_JS(void, host_screen_ready, (void *screen_address, void *wake_cell, void *timer_cell, void *signal_cell, void *sound,
+                                void *disk), {
   Module.screenReady(wasmMemory, Number(screen_address), Number(wake_cell), Number(timer_cell), Number(signal_cell),
-                     Number(sound));
+                     Number(sound), Number(disk));
 });
 EM_JS(void, host_reboot, (void), { Module.reboot(); });
 EM_JS(int, host_stdout_byte, (void), { return Module.stdoutBytes.length ? Module.stdoutBytes.shift() : -1; });
@@ -119,6 +121,7 @@ void rubyos_host_signals(void) {
 
 void hw_outb(long port, long value) {
   if (sound_port(port)) sound_out(port, value);
+  else if (disk_port(port)) disk_out(port, value);
   else if (port == 0x3F8) serial_write(value);
   else if (port == 0x70) cmos_register = value & 0x7F;
   else if (port == 0x43 && value == 0xC2) pit_latch();
@@ -127,18 +130,26 @@ void hw_outb(long port, long value) {
 
 long hw_inb(long port) {
   if (sound_port(port)) return sound_in(port);
+  if (disk_port(port)) return disk_in(port);
   switch (port) {
   case 0x3FD: return 0x20;           /* serial: ready to send */
   case 0x71: return cmos_read();
   case 0x40: return pit_answers ? pit_answer[3 - pit_answers--] : 0;
   case 0x60: case 0x64: return 0;    /* PS/2: nothing waiting; input comes through HostLink */
-  default: return 0xFF;              /* nothing there: an empty bus reads ones (no disk) */
+  default: return 0xFF;              /* nothing there: an empty bus reads ones */
   }
 }
 
 /* (the graphics mode's registers are written too: the mode is the canvas's) */
-void hw_outw(long port, long value) { if (sound_port(port)) sound_out(port, value); }
-long hw_inw(long port) { return sound_port(port) ? sound_in(port) : 0xFFFF; }
+void hw_outw(long port, long value) {
+  if (sound_port(port)) sound_out(port, value);
+  else if (disk_port(port)) disk_out(port, value);
+}
+
+long hw_inw(long port) {
+  if (sound_port(port)) return sound_in(port);
+  return disk_port(port) ? disk_in(port) : 0xFFFF;
+}
 
 void hw_outl(long port, long value) {
   if (sound_port(port)) sound_out(port, value);
@@ -176,7 +187,7 @@ long hw_map(long physical, long length) {
   (void)physical;
   if (!screen) {
     screen = calloc(1, length);
-    host_screen_ready(screen, &wake, (void *)&timer_due, (void *)&sp_sig_pending_flag, sound_cells());
+    host_screen_ready(screen, &wake, (void *)&timer_due, (void *)&sp_sig_pending_flag, sound_cells(), disk_cells());
   }
   return (long)screen;
 }

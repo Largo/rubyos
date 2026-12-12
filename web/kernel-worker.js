@@ -9,14 +9,38 @@ self.onunhandledrejection = (event) => stopped(event.reason);
 const stdoutBytes = []; // what Ruby's puts wrote, until the window manager takes it (hw_stdout)
 const fiberStack = new URLSearchParams(location.search).get('fiber-stack') || '128k';
 
-createRubyOS({
+// Downloads the kernel and tells the page how far that is, while the browser
+// compiles what has arrived. total is 0 when the server compresses: then the
+// length it announces is not the one counted here.
+function instantiateWithProgress(imports, done) {
+  fetch('rubyos.wasm').then((response) => {
+    const total = response.headers.get('Content-Encoding') ? 0 : Number(response.headers.get('Content-Length'));
+    let received = 0;
+    const counted = response.body.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        received += chunk.length;
+        postMessage({ download: { received, total } });
+        controller.enqueue(chunk);
+      },
+    }));
+    const kernel = new Response(counted, { headers: { 'Content-Type': 'application/wasm' } });
+    return WebAssembly.instantiateStreaming(kernel, imports);
+  }).then(({ instance, module }) => done(instance, module)).catch(stopped);
+  return {};
+}
+
+// The page's first message starts the kernel. It brings the disk's image
+// from the browser's storage (web/disk.js), or none for a blank disk.
+self.onmessage = ({ data }) => createRubyOS({
+  diskImage: data.disk && new Uint8Array(data.disk),
+  instantiateWasm: instantiateWithProgress,
   stdoutBytes,
   stdout: (byte) => { if (byte !== null) stdoutBytes.push(byte & 0xFF); },
   printErr: (text) => postMessage({ log: text }),
   kernelLog: (line) => postMessage({ log: line }),
   reboot: () => postMessage({ reboot: true }),
-  screenReady: (memory, screen, wake, timer, signal, sound) => {
-    postMessage({ memory, screen, wake, timer, signal, sound });
+  screenReady: (memory, screen, wake, timer, signal, sound, disk) => {
+    postMessage({ memory, screen, wake, timer, signal, sound, disk });
   },
   preRun: [(module) => {
     module.ENV.SPINEL_FIBER_STACK = fiberStack;

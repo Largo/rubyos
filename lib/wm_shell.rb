@@ -207,6 +207,9 @@ class WM
     Rect.new(left, top, left + ICON_TILE_W, top + ICON_TILE_H)
   end
 
+  # where the desktop is free of icons
+  def icons_right = icon_tile(RubyOS.app_names.size - 1).right + 8
+
   def icon_at(x, y)
     RubyOS.app_names.size.times do |index|
       tile = icon_tile(index)

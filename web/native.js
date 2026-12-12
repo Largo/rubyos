@@ -4,6 +4,7 @@
 // so everything between the two goes through that memory.
 import { WIDTH, HEIGHT, connect, showStatus } from './desktop.js';
 import { connectSound, soundLevel } from './sound.js';
+import { connectDisk, eraseDisk, loadDisk, saveDisk } from './disk.js';
 
 window.rubyosSoundLevel = soundLevel; // for tests
 
@@ -33,23 +34,43 @@ function raiseTimer() {
   Atomics.store(cells, signal / 4, 1);
 }
 
-function boot() {
+function showDownload({ received, total }) {
+  if (memory) return; // the kernel is already running
+  const megabytes = (bytes) => (bytes / 1048576).toFixed(1);
+  const progress = total ? `${Math.round((received / total) * 100)} %` : `${megabytes(received)} MB`;
+  showStatus(`Downloading the RubyOS kernel: ${progress}`);
+}
+
+// ?disk=new starts on a blank disk, which the kernel formats: the stored files are erased.
+async function storedDisk() {
+  if (new URLSearchParams(location.search).get('disk') !== 'new') return loadDisk();
+  await eraseDisk().catch(() => {});
+  return null;
+}
+
+async function boot() {
   if (!supported()) {
     showStatus('This browser lacks JSPI or 64-bit WebAssembly memory. Try a current Chrome or Firefox, '
       + 'or the slower emulated version linked below.');
     return;
   }
-  showStatus('Downloading the RubyOS kernel (about 13 MB of WebAssembly)…');
+  showStatus('Downloading the RubyOS kernel…');
   const worker = new Worker(`kernel-worker.js${location.search}`);
   worker.onmessage = ({ data }) => {
     if (data.log !== undefined) {
       log.textContent += `${data.log}\n`;
+    } else if (data.download) {
+      showDownload(data.download);
     } else if (data.screen !== undefined) {
       ({ memory, screen, wake, timer, signal } = data);
       connectSound(memory, data.sound);
+      connectDisk(memory, data.disk, (error) => {
+        log.textContent += `The browser does not store the disk (${error}): files are lost when the page closes.\n`;
+      });
       setInterval(raiseTimer, TIMER_MS);
     } else if (data.reboot) {
-      location.reload();
+      // the kernel has written its files and flushed the disk: keep that before the page goes
+      saveDisk().finally(() => location.reload());
     } else if (data.error) {
       showStatus(`The kernel stopped: ${data.error}`);
     }
@@ -64,6 +85,8 @@ function boot() {
       Atomics.notify(cell, 0);
     },
   });
+  const disk = await storedDisk();
+  worker.postMessage({ disk }, disk ? [disk] : []);
 }
 
 boot();
