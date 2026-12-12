@@ -28,8 +28,16 @@ mouse pointer. Double-click an icon or use the start menu.
 | System Monitor | Memory, a CPU-busy estimate, tasks (with End task) and PCI devices |
 | Clock | An analog clock, a calendar, a stopwatch and a timer |
 | Paint | Brush, line, rectangle, ellipse, flood fill, eraser, undo; saves to Files |
+| Notes | Sticky notes: a list with search on the left, the note on the right; saved by itself as `note-N` files |
+| Gem Miner | A game: dig out the rock without striking a hidden ruby. Three sizes, mouse or keyboard, best times |
+| Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
+| Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
+| About | The version, what is Ruby and what is not, memory, credits |
 
 Keys for the window manager: Alt+Tab switches windows and Ctrl+W closes one.
+
+Settings keeps its choices in the file `settings` and applies them at boot. A wallpaper other than the
+default is painted by a background task, a few milliseconds at a time, so the desktop stays usable while it appears.
 
 ## The live prompt
 
@@ -54,6 +62,7 @@ About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C an
 | Files | What they do |
 |-------|--------------|
 | `lib/gfx.rb`, `lib/wm.rb`, `lib/wallpaper.rb` | Drawing, text, the window manager and the wallpaper |
+| `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, in-memory files, interrupt controller and timer setup |
@@ -136,6 +145,9 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
 - Files live in memory and are lost on reboot. There is no disk or network driver.
+- Settings has no light theme: the apps take their colors from constants in `Theme`. The accent color reaches
+  the window manager, buttons and the new apps; the older apps keep ruby red in places.
+- The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

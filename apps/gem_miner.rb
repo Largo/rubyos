@@ -121,7 +121,8 @@ class GemField
 end
 
 class GemMiner < App
-  CELL = 34
+  CELL = 34 # the smallest a cell gets: the Large field in the window as it opens
+  LARGEST_CELL = 46
   HEADER_H = 58
   FOOTER_H = 34
   MARGIN = 16
@@ -142,7 +143,7 @@ class GemMiner < App
 
   ROCK = 0xFF3D4058
   ROCK_HOT = 0xFF4B4F6C
-  FLOOR = 0xFF1F2029
+  FLOOR = 0xFF15161D
   NUMBER_COLORS = [Theme::TEXT, Theme::BLUE, Theme::GREEN, Theme::YELLOW, Theme::ORANGE,
                    0xFFFF6B95, Theme::ACCENT2, Theme::TEXT, Theme::TEXT].freeze
 
@@ -337,16 +338,23 @@ class GemMiner < App
 
   # ---- geometry ----
 
-  def board_left = (width - (@field.columns * CELL)) / 2
-  def board_top = HEADER_H + ((height - HEADER_H - FOOTER_H - (@field.rows * CELL)) / 2)
-  def cell_x(cell) = board_left + ((cell % @field.columns) * CELL)
-  def cell_y(cell) = board_top + ((cell / @field.columns) * CELL)
+  # a cell's side: as large as the window allows, so a small field fills it too
+  def cell_size
+    across = (width - (2 * MARGIN)) / @field.columns
+    down = (height - HEADER_H - FOOTER_H - 12) / @field.rows
+    [across, down].min.clamp(CELL, LARGEST_CELL)
+  end
+
+  def board_left = (width - (@field.columns * cell_size)) / 2
+  def board_top = HEADER_H + ((height - HEADER_H - FOOTER_H - (@field.rows * cell_size)) / 2)
+  def cell_x(cell) = board_left + ((cell % @field.columns) * cell_size)
+  def cell_y(cell) = board_top + ((cell / @field.columns) * cell_size)
 
   def cell_at(x, y)
     return -1 if x < board_left || y < board_top
 
-    column = (x - board_left) / CELL
-    row = (y - board_top) / CELL
+    column = (x - board_left) / cell_size
+    row = (y - board_top) / cell_size
     column < @field.columns && row < @field.rows ? (row * @field.columns) + column : -1
   end
 
@@ -416,31 +424,34 @@ class GemMiner < App
   def draw_cell(canvas, cell)
     x = cell_x(cell)
     y = cell_y(cell)
-    canvas.fill(x, y, CELL, CELL, Theme::WINDOW)
+    size = cell_size
+    canvas.fill(x, y, size, size, Theme::WINDOW)
     if @field.state(cell) == GemField::OPEN
       draw_open_cell(canvas, cell, x, y)
     else
       draw_rock(canvas, cell, x, y)
     end
-    canvas.rrect_line(x + 1, y + 1, CELL - 2, CELL - 2, 6, Theme::TEXT) if cell == @cursor && !over?
+    canvas.rrect_line(x + 1, y + 1, size - 2, size - 2, 6, Theme::TEXT) if cell == @cursor && !over?
   end
 
   def draw_open_cell(canvas, cell, x, y)
-    canvas.rrect(x + 1, y + 1, CELL - 2, CELL - 2, 6, FLOOR)
+    size = cell_size
+    canvas.rrect(x + 1, y + 1, size - 2, size - 2, 6, FLOOR)
     touching = @field.touching(cell)
-    canvas.text_center(x, y, CELL, CELL, touching.to_s, NUMBER_COLORS[touching], Gfx::BOLD) if touching > 0
+    canvas.text_center(x, y, size, size, touching.to_s, NUMBER_COLORS[touching], Gfx::BOLD) if touching > 0
   end
 
   # a cell that was not dug: rock, with a stake on it or, when the dig is over, its ruby
   def draw_rock(canvas, cell, x, y)
+    size = cell_size
     shown_gem = @phase == LOST && @field.gem?(cell)
     color = cell == @hot_cell && !over? ? ROCK_HOT : ROCK
     color = Gfx.mix(FLOOR, Theme.accent, 0.45) if cell == @field.struck_cell
-    canvas.rrect(x + 1, y + 1, CELL - 2, CELL - 2, 6, shown_gem && cell != @field.struck_cell ? FLOOR : color)
-    canvas.fill(x + 6, y + 2, CELL - 12, 1, 0x28FFFFFF) unless shown_gem
+    canvas.rrect(x + 1, y + 1, size - 2, size - 2, 6, shown_gem && cell != @field.struck_cell ? FLOOR : color)
+    canvas.fill(x + 6, y + 2, size - 12, 1, 0x28FFFFFF) unless shown_gem
     staked = @field.state(cell) == GemField::STAKED
     if shown_gem || (staked && @phase == WON)
-      draw_gem(canvas, x + (CELL / 2), y + (CELL / 2), 9)
+      draw_gem(canvas, x + (size / 2), y + (size / 2), size / 4)
     elsif staked
       draw_stake(canvas, x, y, @phase == LOST)
     end
@@ -448,9 +459,12 @@ class GemMiner < App
 
   # a small flag; crossed out when the dig is lost and no ruby was under it
   def draw_stake(canvas, x, y, wrong)
-    canvas.fill(x + 12, y + 8, 2, 19, Theme::TEXT)
-    canvas.tri(x + 14, y + 8, x + 25, y + 13, x + 14, y + 18, Theme.accent)
-    canvas.text_center(x, y, CELL, CELL, '✕', Theme::TEXT, Gfx::BOLD) if wrong
+    size = cell_size
+    pole_x = x + (size / 2) - 5
+    pole_top = y + (size / 2) - 9
+    canvas.fill(pole_x, pole_top, 2, 19, Theme::TEXT)
+    canvas.tri(pole_x + 2, pole_top, pole_x + 13, pole_top + 5, pole_x + 2, pole_top + 10, Theme.accent)
+    canvas.text_center(x, y, size, size, '✕', Theme::TEXT, Gfx::BOLD) if wrong
   end
 
   # a cut ruby seen from the side, size pixels from its centre to its side

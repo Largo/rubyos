@@ -25,7 +25,11 @@ class WallpaperJob
     @next_row = 0
     @next_band = divisor == 1 ? height : 0
     @detailed = false
+    @started = Port.ticks
   end
+
+  # since the job was made, in milliseconds
+  def age_ms = (Port.ticks - @started) * 10
 
   def name = @design.name
   def done? = @detailed
@@ -127,6 +131,7 @@ module Wallpapers
       job.step
       if job.done?
         RubyOS.wm.wallpaper = job.canvas
+        Serial.log "RubyOS: wallpaper #{job.name} painted in #{job.age_ms} ms"
         @job = nil if job.equal?(@job)
       end
       Fiber.yield

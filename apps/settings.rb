@@ -210,7 +210,7 @@ class Settings < App
   def draw_progress(canvas)
     percent = Wallpapers.percent
     @shown_percent = percent
-    y = WALLPAPERS_TOP + THUMB_H + 40
+    y = WALLPAPERS_TOP + THUMB_H + 32
     bar_w = width - (2 * MARGIN)
     canvas.fill(MARGIN, y, bar_w, 24, Theme::WINDOW)
     return if percent < 0

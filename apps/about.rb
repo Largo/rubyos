@@ -11,7 +11,7 @@ class About < App
   CREDITS_TOP = MEMORY_TOP + MEMORY_H + 18
   REFRESH_TICKS = 100 # the memory figures, once a second
 
-  RUBY_PARTS = ['Drawing, fonts, the window manager', 'Keyboard and mouse drivers',
+  RUBY_PARTS = ['Drawing, fonts, window manager', 'Keyboard and mouse drivers',
                 'Sound card driver and synthesizer', 'PCI, the clock, the scheduler, files',
                 'The wallpapers', 'Every app, and this window'].freeze
   OTHER_PARTS = ['The entry from the boot loader', 'The switch to 64-bit mode',
@@ -25,7 +25,7 @@ class About < App
                   'the C library under the runtime'].freeze
 
   def title = 'About RubyOS'
-  def icon_glyph = '◆'
+  def icon_glyph = 'i'
   def icon_color = 0xFFC2185B
   def initial_size = [560, 580]
 
@@ -64,8 +64,7 @@ class About < App
       draw_banner(canvas)
       column_w = (width - (2 * MARGIN) - 16) / 2
       draw_card(canvas, MARGIN, column_w, 'Written in Ruby', Theme::GREEN, RUBY_PARTS)
-      draw_card(canvas, MARGIN + column_w + 16, column_w, 'About 270 lines of C and assembly',
-                Theme::YELLOW, OTHER_PARTS)
+      draw_card(canvas, MARGIN + column_w + 16, column_w, 'C and assembly, 270 lines', Theme::YELLOW, OTHER_PARTS)
       draw_credits(canvas)
     end
     draw_memory(canvas)
@@ -77,7 +76,7 @@ class About < App
     Wallpaper.ruby(canvas, MARGIN + 52, 62, 46)
     left = MARGIN + 124
     canvas.text(left, 20, 'RubyOS', Theme::TEXT, Gfx::HUGE)
-    canvas.text(left + 4, 88, "Version #{RubyOS::VERSION}   •   x86-64   •   an operating system written in Ruby",
+    canvas.text(left + 4, 88, "Version #{RubyOS::VERSION}   •   x86-64   •   an operating system in Ruby",
                 Theme::DIM, Gfx::SMALL)
   end
 
