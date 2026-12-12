@@ -11,8 +11,11 @@ export const SIGNATURE = 0x52624F53;
 const STAGE = 4;
 const WRITTEN = 5;
 const READ = 6;
+const COPIES = 7;
+const COPIED_BYTES = 8;
 const RING = 16;
 const SLOTS = 256;
+const COPIED_TEXT = RING + (SLOTS * 2); // after the ring
 const DESKTOP_UP = 2;
 const KEY = 1;
 const MOUSE = 2;
@@ -292,6 +295,20 @@ export function pasteText(text) {
   canvas.focus();
 }
 
+// The other way: what an app in RubyOS copied goes to the host's clipboard.
+// The browser allows that while the page has the focus, shortly after a key or a click.
+let copiesSeen = 0;
+
+function shareCopiedText() {
+  const memory = words();
+  const copies = memory[mailbox + COPIES];
+  if (copies === copiesSeen) return;
+  copiesSeen = copies;
+  // a copy of the bytes: the decoder takes no shared memory
+  const bytes = new Uint8Array(memoryBuffer(), (mailbox + COPIED_TEXT) * 4, memory[mailbox + COPIED_BYTES]).slice();
+  navigator.clipboard?.writeText(new TextDecoder().decode(bytes)).catch(() => {});
+}
+
 document.getElementById('paste')?.addEventListener('click', async () => {
   try {
     pasteText(await navigator.clipboard.readText());
@@ -332,6 +349,7 @@ function frame() {
     drawScreen();
     if (pointerMoved) sendMouse();
     fillRing();
+    shareCopiedText();
   }
   requestAnimationFrame(frame);
 }
