@@ -17,7 +17,7 @@ module RubyHighlighter
   KEYWORDS = %w[
     BEGIN END alias and begin break case class def defined? do else elsif end ensure false for if in module
     next nil not or redo rescue retry return self super then true undef unless until when while yield
-    __method__ puts require require_relative attr_reader attr_accessor attr_writer raise loop lambda proc
+    __method__ puts print require require_relative attr_reader attr_accessor attr_writer raise loop lambda proc
   ].freeze
   DEFINERS = %w[def class module].freeze
   OPERATORS = '+-*/%=<>!&|^~?'.freeze
