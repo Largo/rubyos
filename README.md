@@ -31,6 +31,11 @@ mouse pointer. Double-click an icon or use the start menu.
 
 Keys for the window manager: Alt+Tab switches windows and Ctrl+W closes one.
 
+**Ctrl+C stops a running program**: one started with F5 in Code, a line at irb, or an irb `spawn`
+task that does not yield. The program gets an `Interrupt` (its `ensure` blocks run), Code and the
+Terminal show it, and the desktop carries on. A program that runs for more than two seconds puts
+a note on the screen saying so. When nothing is running, Ctrl+C copies in Code as before.
+
 ## The live prompt
 
 Type `irb` in the Terminal. The compiled kernel and the interpreter are one image with one heap, so
@@ -74,6 +79,10 @@ statically with musl, as for a normal Linux program. The program then runs in ri
   `kernel.c` hands out physical pages on first access.
 - A stack overflow hits a guard page. `kernel.c` delivers that as the `SIGSEGV` the runtime
   expects, and the runtime raises `SystemStackError`.
+- Ctrl+C works through the interpreter's own `trap`. The timer interrupt in `kernel.c` delivers
+  `SIGALRM` six times a second (two lines of C); everything else is Ruby: the trap's block asks
+  the scheduler (`lib/sched.rb`), which reads the keyboard ahead for Ctrl+C and raises
+  `Interrupt` in the program at the interpreter's next safe point.
 - The screen is the Bochs/QEMU standard VGA in a 1280 × 720 linear mode. Ruby draws into an
   Integer array and copies the changed rectangles to video memory.
 
@@ -128,8 +137,11 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 ## Limits
 
 - Everything runs in ring 0, with no protection between tasks.
-- Multitasking is cooperative: a task that never calls `Fiber.yield` freezes the others. That
-  includes an endless loop run with F5 in Code.
+- Multitasking is cooperative: a task that never calls `Fiber.yield` freezes the others. While
+  an interpreted program runs (F5 in Code, irb) the desktop does not repaint and the pointer does
+  not move; Ctrl+C stops the program, and keys typed meanwhile arrive afterwards. Compiled code
+  that loops forever (an app's `tick`, a `sched.spawn` block) cannot be stopped. A program that
+  rescues `Interrupt` (or `Exception`) inside its loop needs one Ctrl+C per rescue.
 - Integers are 64-bit: the kernel is compiled to raise on overflow, and that applies at the prompt
   too (`2 ** 100` raises `RangeError`).
 - Ruby libraries that need C, such as `set`, `json` and `date`, do not load at the prompt, because

@@ -77,6 +77,12 @@ end
   `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
   to receive the output. The interpreter sees the compiled classes
   (`RubyOS`, `Canvas`, `Port`...).
+- `Fluxpinel.run(source)` is `eval` for a program the user wrote: Ctrl+C stops
+  it, and `Interrupt` (not a `StandardError`) is raised in the caller.
+  `Fluxpinel.run_line(session, line)` is the same for an irb session; the
+  reply then satisfies `Fluxpinel.stopped?(reply)`. Use these, not `eval`,
+  for anything that may loop. `RubyOS.wm.announce(text)` paints a message at
+  once, for code that holds the CPU and so gets no frame.
 
 ## Drawing (`lib/gfx.rb`)
 
