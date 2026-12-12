@@ -90,8 +90,7 @@ class Calculator < App
     offset = pressed ? 2 : 0
     canvas.rrect(x, y + offset, w, h, 12, color)
     label = index == 0 ? clear_label : KEY_LABELS[index]
-    font = index == 0 ? Gfx::BOLD : Gfx::TITLE
-    canvas.text_center(x, y + offset, w, h, label, key_text_color(index), font)
+    canvas.text_center(x, y + offset, w, h, label, key_text_color(index), Gfx::TITLE)
   end
 
   def key_color(index)
@@ -146,7 +145,7 @@ class Calculator < App
 
   # "= 42" while typing, when the expression has an operator and a value
   def live_preview
-    return '' unless @expression.match?(%r{[-+*/%]})
+    return '' unless @expression.match?(%r{.[-+*/%]}) # not for a lone -5
 
     value = CalculatorParser.new(@expression).evaluate
     "= #{Calculator.format_number(value)}"
@@ -196,7 +195,9 @@ class Calculator < App
 
     @flash_key = KEY_LABELS.index(label) || -1
     @flash_until = Port.ticks + FLASH_TICKS
-    activate(label)
+    # Esc always starts over; the AC key and Delete first clear only the number being typed
+    event.name == 'esc' ? clear_all : activate(label)
+    invalidate
   end
 
   # the keypad label a key press stands for, or ''
@@ -205,8 +206,7 @@ class Calculator < App
     when 'enter' then '='
     when 'backspace' then '⌫'
     when 'esc', 'delete' then 'AC'
-    when '/' then '÷'
-    else label_for_char(event.char)
+    else label_for_char(event.name == '/' && event.char.empty? ? '/' : event.char) # the keypad's / has no char
     end
   end
 
@@ -215,7 +215,7 @@ class Calculator < App
     when '0'..'9', '.', '(', ')', '+', '%' then char
     when ',' then '.'
     when '-' then '–'
-    when '*', 'x' then '×'
+    when '*', 'x', 'X' then '×'
     when '/' then '÷'
     when '=' then '='
     else ''
@@ -285,13 +285,15 @@ class Calculator < App
     append(number.empty? ? '0.' : '.')
   end
 
+  # a second operator replaces the ones before it; a minus at the start,
+  # after "(" or after × and ÷ is the sign of the next number instead
   def operator(code)
     continue_from_result(true)
-    last = last_char
-    return if (last.empty? || last == '(') && code != '-'
+    return append(code) if code == '-' && ['', '(', '*', '/'].include?(last_char)
 
-    # a second operator replaces the first, except a minus sign after * or /
-    @expression.chop! if binary_operator?(last) && !(code == '-' && %w[* /].include?(last))
+    @expression.chop! while binary_operator?(last_char)
+    return if last_char.empty? || last_char == '('
+
     append(code)
   end
 
@@ -307,16 +309,30 @@ class Calculator < App
     append(')')
   end
 
-  # puts a minus sign in front of the number being typed, or takes it away
+  # flips the sign of the number being typed: 5 → -5, 2×-5 → 2×5, 7-5 → 7+5
   def toggle_sign
     continue_from_result(true)
     start = trailing_number_start
     before = start > 0 ? @expression[start - 1] : ''
-    if before == '-' && (start == 1 || @expression[start - 2] == '(' || binary_operator?(@expression[start - 2]))
-      @expression = @expression[0, start - 1] + @expression[start, @expression.size]
-    else
-      @expression = @expression[0, start] + "-#{@expression[start, @expression.size]}"
+    if before == '-' && sign_at?(start - 1)
+      replace_char(start - 1, '')
+    elsif before == '-'
+      replace_char(start - 1, '+')
+    elsif before == '+' && !sign_at?(start - 1)
+      replace_char(start - 1, '-')
+    elsif @expression.size < MAX_LENGTH
+      @expression = "#{@expression[0, start]}-#{@expression[start, @expression.size]}"
     end
+  end
+
+  # true when the + or - at index is a sign, not an operator between two values
+  def sign_at?(index)
+    index == 0 || @expression[index - 1] == '(' || binary_operator?(@expression[index - 1])
+  end
+
+  # the character at index replaced by text
+  def replace_char(index, text)
+    @expression = @expression[0, index] + text + @expression[index + 1, @expression.size]
   end
 
   def evaluate

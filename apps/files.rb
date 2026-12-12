@@ -17,6 +17,8 @@ class Files < App
   STATUS_H = 30
   TOOL_W = 76
   SEARCH_W = 200
+  SEARCH_MIN_W = 100
+  TOOL_MIN_W = 56
   PREVIEW_W = 320
   POLL_TICKS = 100 # how often to look for files other apps changed, in 10 ms
 
@@ -79,11 +81,21 @@ class Files < App
 
   def list_x = SIDEBAR_W
   def list_y = TOOLBAR_H + HEADER_H
-  def list_w = (@preview_name.empty? ? width : width - PREVIEW_W) - SIDEBAR_W
+  def list_w = (@preview_name.empty? ? width : width - preview_w) - SIDEBAR_W
   def list_h = height - list_y - STATUS_H
   def visible_rows = [list_h / ROW_H, 1].max
-  def search_x = width - MARGIN - SEARCH_W
-  def tool_x(index) = SIDEBAR_W + MARGIN + (index * (TOOL_W + 8))
+  def search_x = width - MARGIN - search_w
+  def tool_x(index) = SIDEBAR_W + MARGIN + (index * (tool_w + 8))
+
+  # the toolbar buttons, the search box and the preview give up room when the window is narrow
+  def search_w = (width - tool_x(TOOL_LABELS.size) - MARGIN).clamp(SEARCH_MIN_W, SEARCH_W)
+  def preview_w = [PREVIEW_W, (width - SIDEBAR_W) / 2].min
+
+  def tool_w
+    room = width - SIDEBAR_W - (2 * MARGIN) - SEARCH_MIN_W
+    ((room / TOOL_LABELS.size) - 8).clamp(TOOL_MIN_W, TOOL_W)
+  end
+
   def sidebar_item_y(index) = 64 + (index * 40)
   def dialog_rect = [(width - 340) / 2, (height - 160) / 2, 340, 160]
 
@@ -146,19 +158,21 @@ class Files < App
     elsif enabled && @hover_part == TOOLBAR && @hover_index == index
       color = Gfx.mix(color, 0xFFFFFFFF, 0.1)
     end
-    canvas.rrect(x, 14, TOOL_W, 32, 8, color)
-    canvas.text_center(x, 14, TOOL_W, 32, label, enabled ? Theme::TEXT : Theme::FAINT, Gfx::UI)
+    button_w = tool_w
+    canvas.rrect(x, 14, button_w, 32, 8, color)
+    canvas.text_center(x, 14, button_w, 32, label, enabled ? Theme::TEXT : Theme::FAINT, Gfx::UI)
   end
 
   def draw_search_box(canvas)
     x = search_x
-    canvas.rrect(x, 14, SEARCH_W, 32, 8, @search_focused ? Theme::BLUE : Theme::BORDER)
-    canvas.rrect(x + 1, 15, SEARCH_W - 2, 30, 7, Theme::FIELD)
-    canvas.clip(x + 10, 14, SEARCH_W - 20, 32)
+    box_w = search_w
+    canvas.rrect(x, 14, box_w, 32, 8, @search_focused ? Theme::BLUE : Theme::BORDER)
+    canvas.rrect(x + 1, 15, box_w - 2, 30, 7, Theme::FIELD)
+    canvas.clip(x + 10, 14, box_w - 20, 32)
     if @query.empty? && !@search_focused
       canvas.text(x + 12, 22, 'Search', Theme::FAINT, Gfx::UI)
     else
-      after = canvas.text(x + 12, 22, @query, Theme::TEXT, Gfx::UI)
+      after = canvas.text(field_text_x(canvas, @query, x + 12, box_w - 24), 22, @query, Theme::TEXT, Gfx::UI)
       canvas.fill(after + 1, 21, 2, 18, Theme::BLUE) if @search_focused
     end
     canvas.noclip
@@ -194,80 +208,60 @@ class Files < App
     elsif @hover_part == LIST && @hover_index == row
       canvas.rrect(x, y + 2, w, ROW_H - 4, 8, 0x12FFFFFF)
     end
-    draw_file_icon(canvas, x + 10, y + 6, name)
+    FileView.icon(canvas, x + 10, y + 6, name)
+    size = FileCatalog.human_size(store.read(name).bytesize)
+    size_x = x + w - 8 - canvas.text_w(size, Gfx::UI)
+    canvas.text(size_x, y + 10, size, Theme::DIM, Gfx::UI)
+    name_w = size_x - 16 - (x + 46) # the name gets the room left of the size
     if @renaming && row == @selected
-      draw_rename_field(canvas, x + 46, y + 4, w - 150)
+      draw_rename_field(canvas, x + 46, y + 4, name_w)
     else
-      canvas.clip(x + 48, y, w - 150, ROW_H)
+      canvas.clip(x + 48, y, name_w, ROW_H)
       canvas.text(x + 50, y + 10, name, Theme::TEXT, Gfx::UI)
       canvas.clip(list_x, list_y, list_w, list_h)
     end
-    size = FileCatalog.human_size(store.read(name).bytesize)
-    canvas.text(x + w - 8 - canvas.text_w(size, Gfx::UI), y + 10, size, Theme::DIM, Gfx::UI)
   end
 
-  # a small tile in the color of the file's kind
-  def draw_file_icon(canvas, x, y, name)
-    kind = FileCatalog.kind(name)
-    color = case kind
-            when 'rb' then Theme::ACCENT
-            when 'txt' then Theme::BLUE
-            else Theme::FAINT
-            end
-    canvas.rrect(x, y, 28, 24, 6, color)
-    canvas.text_center(x, y, 28, 24, kind.empty? ? '•' : kind, 0xFFFFFFFF, Gfx::SMALL)
-  end
+  # where a text field's text starts: scrolled left when it is too long, so the end and the cursor show
+  def field_text_x(canvas, text, left, room) = [left, left + room - 4 - canvas.text_w(text, Gfx::UI)].min
 
   def draw_rename_field(canvas, x, y, w)
     canvas.rrect(x, y, w, ROW_H - 8, 6, Theme::BLUE)
     canvas.rrect(x + 1, y + 1, w - 2, ROW_H - 10, 5, Theme::FIELD)
     canvas.clip(x + 4, y, w - 8, ROW_H - 8)
-    canvas.fill(x + 5, y + 5, canvas.text_w(@rename_text, Gfx::UI) + 2, 18, Theme::SELECTION) if @rename_all_selected
-    after = canvas.text(x + 6, y + 6, @rename_text, Theme::TEXT, Gfx::UI)
+    text_x = field_text_x(canvas, @rename_text, x + 6, w - 12)
+    # the whole name starts selected: the first key typed replaces it
+    if @rename_all_selected
+      canvas.fill(text_x - 1, y + 5, canvas.text_w(@rename_text, Gfx::UI) + 2, 18, Theme::SELECTION)
+    end
+    after = canvas.text(text_x, y + 6, @rename_text, Theme::TEXT, Gfx::UI)
     canvas.fill(after + 1, y + 5, 2, 18, Theme::BLUE)
     canvas.clip(list_x, list_y, list_w, list_h)
   end
 
   def draw_preview(canvas)
-    x = canvas.w - PREVIEW_W
+    pane_w = preview_w
+    x = canvas.w - pane_w
     bottom = canvas.h - STATUS_H
     canvas.fill(x, TOOLBAR_H, 1, bottom - TOOLBAR_H, Theme::BORDER)
-    canvas.rrect(x + 12, TOOLBAR_H + 12, PREVIEW_W - 24, bottom - TOOLBAR_H - 24, 10, Theme::FIELD)
-    draw_preview_header(canvas, x + 24, TOOLBAR_H + 26)
-    draw_preview_text(canvas, x + 24, TOOLBAR_H + 84, PREVIEW_W - 48, bottom - TOOLBAR_H - 108)
+    canvas.rrect(x + 12, TOOLBAR_H + 12, pane_w - 24, bottom - TOOLBAR_H - 24, 10, Theme::FIELD)
+    draw_preview_header(canvas, x + 24, TOOLBAR_H + 26, pane_w - 48)
+    FileView.wrapped_text(canvas, x + 24, TOOLBAR_H + 84, pane_w - 48, bottom - TOOLBAR_H - 108,
+                          store.read(@preview_name))
   end
 
-  def draw_preview_header(canvas, x, y)
-    draw_file_icon(canvas, x, y + 2, @preview_name)
-    canvas.clip(x + 36, y, PREVIEW_W - 110, 44)
+  def draw_preview_header(canvas, x, y, w)
+    FileView.icon(canvas, x, y + 2, @preview_name)
+    canvas.clip(x + 36, y, w - 62, 44)
     canvas.text(x + 38, y - 2, @preview_name, Theme::TEXT, Gfx::BOLD)
     canvas.noclip
     size = FileCatalog.human_size(store.read(@preview_name).bytesize)
     canvas.text(x + 38, y + 18, "#{FileCatalog.kind_name(@preview_name)}  •  #{size}", Theme::FAINT, Gfx::SMALL)
     close_hot = @hover_part == PREVIEW_CLOSE
-    close_x = x + PREVIEW_W - 74
+    close_x = x + w - 26
     canvas.rrect(close_x, y - 4, 26, 26, 7, Theme::PANEL) if close_hot
     canvas.text_center(close_x, y - 4, 26, 26, '✕', close_hot ? Theme::TEXT : Theme::DIM)
-    canvas.fill(x, y + 46, PREVIEW_W - 48, 1, Theme::BORDER)
-  end
-
-  # the file in the fixed-width font, long lines wrapped
-  def draw_preview_text(canvas, x, y, w, h)
-    canvas.clip(x, y, w, h)
-    line_h = canvas.font_h(Gfx::MONO) + 2
-    columns = [w / canvas.text_w('M', Gfx::MONO), 1].max
-    bottom = y + h
-    store.read(@preview_name).each_line do |line|
-      text = line.chomp
-      loop do
-        canvas.text(x, y, text[0, columns], Theme::DIM, Gfx::MONO)
-        y += line_h
-        text = text[columns, text.size] || ''
-        break if text.empty? || y >= bottom
-      end
-      break if y >= bottom
-    end
-    canvas.noclip
+    canvas.fill(x, y + 46, w, 1, Theme::BORDER)
   end
 
   def draw_status_bar(canvas)
@@ -276,9 +270,10 @@ class Files < App
     canvas.fill(SIDEBAR_W, y, canvas.w - SIDEBAR_W, 1, Theme::BORDER)
     count = @visible.size == 1 ? '1 file' : "#{@visible.size} files"
     total = FileCatalog.human_size(@catalog.total_bytes(@visible))
-    canvas.text(SIDEBAR_W + MARGIN, y + 8, "#{count}  •  #{total}", Theme::DIM, Gfx::SMALL)
+    summary_end = canvas.text(SIDEBAR_W + MARGIN, y + 8, "#{count}  •  #{total}", Theme::DIM, Gfx::SMALL)
     hint = 'Enter open   F2 rename   Del delete   Ctrl+N new'
-    canvas.text(canvas.w - MARGIN - canvas.text_w(hint, Gfx::SMALL), y + 8, hint, Theme::FAINT, Gfx::SMALL)
+    hint_x = canvas.w - MARGIN - canvas.text_w(hint, Gfx::SMALL)
+    canvas.text(hint_x, y + 8, hint, Theme::FAINT, Gfx::SMALL) if hint_x > summary_end + MARGIN
   end
 
   def draw_delete_dialog(canvas)
@@ -312,7 +307,7 @@ class Files < App
     return dialog_part_at(x, y) if @confirming_delete
     return [SIDEBAR, sidebar_index_at(y)] if x < SIDEBAR_W
     return toolbar_part_at(x, y) if y < TOOLBAR_H
-    return preview_part_at(x, y) if !@preview_name.empty? && x >= width - PREVIEW_W
+    return preview_part_at(x, y) if !@preview_name.empty? && x >= width - preview_w
     return [NOWHERE, -1] if y < list_y || y >= height - STATUS_H
 
     row = @scroll + ((y - list_y) / ROW_H)
@@ -328,7 +323,7 @@ class Files < App
     return [NOWHERE, -1] if y < 14 || y >= 46
     return [SEARCH, 0] if x >= search_x
 
-    TOOL_LABELS.size.times { |index| return [TOOLBAR, index] if x >= tool_x(index) && x < tool_x(index) + TOOL_W }
+    TOOL_LABELS.size.times { |index| return [TOOLBAR, index] if x >= tool_x(index) && x < tool_x(index) + tool_w }
     [NOWHERE, -1]
   end
 
@@ -396,7 +391,7 @@ class Files < App
   def click_row(row, clicks)
     return if row < 0
 
-    @selected = row
+    select_row(row)
     open_selected if clicks == 2
   end
 
@@ -446,7 +441,7 @@ class Files < App
     when 'enter' then open_selected
     when 'delete' then ask_delete
     when 'f2' then start_rename
-    when 'esc' then close_preview
+    when 'esc' then close_preview_or_search
     else type_to_search(event.char)
     end
   end
@@ -525,6 +520,15 @@ class Files < App
     @preview_name = ''
   end
 
+  # Esc in the list: first the preview goes, then a search left behind
+  def close_preview_or_search
+    return close_preview unless @preview_name.empty?
+    return if @query.empty?
+
+    @query = +''
+    refresh_list
+  end
+
   def new_file
     name = @catalog.create('untitled', '.txt')
     @query = +''
@@ -573,6 +577,10 @@ class Files < App
   end
 
   # ---- the system ----
+
+  def resized(_width, _height)
+    keep_selection_visible
+  end
 
   # asked to show a file: select it
   def open_file(name)
@@ -683,5 +691,44 @@ class FileCatalog
   def delete(name)
     @store.delete(name)
     @recent.delete(name)
+  end
+end
+
+# Drawing shared by the list and the preview of Files.
+module FileView
+  # a small tile in the color of the file's kind
+  def self.icon(canvas, x, y, name)
+    kind = FileCatalog.kind(name)
+    color = case kind
+            when 'rb' then Theme::ACCENT
+            when 'txt' then Theme::BLUE
+            else Theme::FAINT
+            end
+    canvas.rrect(x, y, 28, 24, 6, color)
+    canvas.text_center(x, y, 28, 24, kind.empty? ? '•' : kind, 0xFFFFFFFF, Gfx::SMALL)
+  end
+
+  # the file in the fixed-width font, long lines wrapped
+  def self.wrapped_text(canvas, x, y, w, h, content)
+    if content.empty?
+      canvas.text(x, y, 'This file is empty', Theme::FAINT, Gfx::UI)
+      return
+    end
+
+    canvas.clip(x, y, w, h)
+    line_h = canvas.font_h(Gfx::MONO) + 2
+    columns = [w / canvas.text_w('M', Gfx::MONO), 1].max
+    bottom = y + h
+    content.each_line do |line|
+      text = line.chomp.gsub("\t", '  ') # the font has no tab glyph
+      loop do
+        canvas.text(x, y, text[0, columns], Theme::DIM, Gfx::MONO)
+        y += line_h
+        text = text[columns, text.size] || ''
+        break if text.empty? || y >= bottom
+      end
+      break if y >= bottom
+    end
+    canvas.noclip
   end
 end
