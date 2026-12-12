@@ -76,7 +76,9 @@ class WM
 
   attr_reader :w, :h, :windows
 
-  def initialize(w, h, lfb)
+  # host_link: input from a host that writes to video memory (HostLink), or nil
+  def initialize(w, h, lfb, host_link)
+    @host_link = host_link
     @w = w
     @h = h
     @lfb = lfb
@@ -229,6 +231,7 @@ class WM
   end
 
   def handle_keys
+    @host_link&.poll(@keyboard, @mouse)
     @keyboard.poll.each do |e|
       if e.name == 'esc' && @menu_open
         toggle_menu
@@ -249,10 +252,10 @@ class WM
       win = window_at(@mouse.x, @mouse.y)
       win&.app&.mouse(MouseEvent.new('wheel', @mouse.x - win.x, @mouse.y - win.y - Window::TITLE_H, 0, wheel))
     end
-    @mouse.take_states.each { |mx, my, b| mouse_state(mx, my, b) }
+    @mouse.take_states.each { |mx, my, b, clicks| mouse_state(mx, my, b, clicks) }
   end
 
-  def mouse_state(x, y, buttons)
+  def mouse_state(x, y, buttons, clicks)
     damage(@cursor_at[0], @cursor_at[1], 14, 22)
     damage(x, y, 14, 22)
     @cursor_at = [x, y]
@@ -265,7 +268,7 @@ class WM
                1
              end
     if pressed != 0
-      press(x, y, button)
+      press(x, y, button, clicks)
     elsif released != 0
       if @capture
         win = @capture
@@ -294,8 +297,9 @@ class WM
 
   def window_at(x, y) = @windows.reverse.find { |win| !win.minimized && win.contains?(x, y) }
 
-  def press(x, y, button)
-    double = double_click?(x, y)
+  # clicks: 2 when the host saw a double click, 0 when it is ours to time
+  def press(x, y, button, clicks)
+    double = double_click?(x, y) || clicks >= 2
     return if @menu_open && menu_consumed?(x, y)
     return taskbar_click(x) if y >= @h - TASKBAR_H
 
@@ -376,8 +380,9 @@ class WM
     win.app.mouse(MouseEvent.new('move', x - win.x, y - win.y - Window::TITLE_H, 0, 0)) if win && !win.in_title?(x, y)
     i = win ? -1 : icon_at(x, y)
     if i != @hot_icon
+      damage_icon(@hot_icon)
       @hot_icon = i
-      damage(0, 0, 18 + (3 * ICON_COLUMN), @h - TASKBAR_H)
+      damage_icon(i)
     end
     return unless @menu_open
 
@@ -469,6 +474,13 @@ class WM
   def icon_tile(index)
     rows = (@h - TASKBAR_H - 18) / ICON_ROW
     [18 + ((index / rows) * ICON_COLUMN), 12 + ((index % rows) * ICON_ROW)]
+  end
+
+  def damage_icon(index)
+    return if index < 0
+
+    left, top = icon_tile(index)
+    damage(left, top, ICON + 40, 88)
   end
 
   def icon_at(x, y)

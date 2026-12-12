@@ -1,0 +1,56 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Cache Spinel and Fluxpinel
+        uses: actions/cache@v4
+        with:
+          path: vendor/spinel
+          key: spinel-${{ hashFiles('setup.sh', 'patches/**') }}
+      - run: ./setup.sh
+      - run: ./build.sh
+      - name: Cache QEMU Wasm
+        id: qemu
+        uses: actions/cache@v4
+        with:
+          path: web/qemu
+          key: qemu-wasm-${{ hashFiles('web/build-qemu.sh') }}
+      - if: steps.qemu.outputs.cache-hit != 'true'
+        run: web/build-qemu.sh web/qemu
+      - run: web/assemble.sh _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

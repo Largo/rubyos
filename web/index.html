@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RubyOS in the browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An x86-64 operating system written in Ruby, booting in QEMU compiled to WebAssembly.">
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>RubyOS</h1>
+    <p>An x86-64 operating system written in Ruby, with a desktop, a Ruby editor (F5 runs), a music player
+      and more. The kernel below is the same one that boots in QEMU on a PC. Here it runs in
+      <a href="https://github.com/ktock/qemu-wasm">QEMU compiled to WebAssembly</a>.</p>
+  </header>
+  <div id="stage">
+    <canvas id="screen" width="1280" height="720" tabindex="0"></canvas>
+    <div id="status">Loading…</div>
+  </div>
+  <p class="hint">Click the screen, then use the mouse and keyboard. Double-click an icon to open an app.</p>
+  <h2>Please be patient</h2>
+  <p>Every x86 instruction is translated by an emulator that itself runs in your browser, so
+    everything is many times slower than on a PC: the desktop takes one to three minutes to appear,
+    and opening an app can take several seconds. A fast computer helps. There is no sound here.</p>
+  <p>Source, and how to run it in QEMU on your computer:
+    <a href="https://github.com/Largo/rubyos">github.com/Largo/rubyos</a>.</p>
+  <details><summary>Console</summary><div id="console"></div></details>
+</main>
+<script src="coi-serviceworker.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/xterm-pty.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

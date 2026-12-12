@@ -1,7 +1,9 @@
-build/
-vendor/
+/build/
+/vendor/
 *.log
 *.ppm
 *.qemu
 *.wav
 *.png
+/web/qemu/
+/_site/
