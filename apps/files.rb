@@ -211,7 +211,7 @@ class Files < App
     count = @visible.size == 1 ? '1 file' : "#{@visible.size} files"
     total = FileCatalog.human_size(@catalog.total_bytes(@visible))
     summary_end = canvas.text(sidebar_w + MARGIN, y + 8, "#{count}  •  #{total}", Theme::DIM, Gfx::SMALL)
-    hint = 'Enter open   F2 rename   Ctrl+D duplicate   Del delete   Ctrl+N new'
+    hint = 'Enter open   Space preview   F2 rename   Ctrl+D duplicate   Del delete'
     hint_x = canvas.w - MARGIN - canvas.text_w(hint, Gfx::SMALL)
     canvas.text(hint_x, y + 8, hint, Theme::FAINT, Gfx::SMALL) if hint_x > summary_end + MARGIN
   end
@@ -265,7 +265,7 @@ class Files < App
     case event.kind
     when 'down' then mouse_down(event)
     when 'up' then mouse_up(event)
-    when 'move' then mouse_move(event)
+    when 'move', 'leave' then mouse_move(event)
     when 'wheel' then wheel(event)
     end
   end
@@ -309,8 +309,9 @@ class Files < App
     [NOWHERE, -1]
   end
 
+  # a pointer that left the window is on nothing
   def mouse_move(event)
-    part, index = part_at(event.x, event.y)
+    part, index = event.kind == 'leave' ? [NOWHERE, -1] : part_at(event.x, event.y)
     return if part == @hover_part && index == @hover_index
 
     @hover_part = part
@@ -427,6 +428,7 @@ class Files < App
     when 'pgup' then page(-1)
     when 'pgdn' then page(1)
     when 'enter' then open_selected
+    when 'space' then toggle_preview
     when 'delete' then ask_delete
     when 'f2' then start_rename
     when 'esc' then close_preview_or_search
@@ -496,6 +498,13 @@ class Files < App
     else
       RubyOS.open_file(app_name, name)
     end
+  end
+
+  # Space: a look at the selected file without opening its app
+  def toggle_preview
+    return @preview.close if @preview.name == selected_file
+
+    @preview.show(selected_file) unless selected_file.empty?
   end
 
   # Esc in the list: first the preview goes, then a search left behind

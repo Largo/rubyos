@@ -268,6 +268,7 @@ class Music < App
   def mouse(event)
     case event.kind
     when 'move' then hover(event.x, event.y)
+    when 'leave' then hover(-1, -1)
     when 'down' then press(event.x, event.y)
     when 'drag' then drag(event.x)
     when 'up' then release(event.x, event.y)

@@ -221,6 +221,7 @@ class Calculator < App
     when 'down' then press_key(key_at(event.x, event.y))
     when 'up' then release(event.x, event.y)
     when 'move', 'drag' then hover(event.x, event.y)
+    when 'leave' then hover(-1, -1) # the pointer left the window: nothing stays lit
     when 'wheel' then scroll_history(event.wheel)
     end
   end

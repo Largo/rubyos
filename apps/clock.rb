@@ -343,6 +343,7 @@ class ClockApp < App
   def mouse(event)
     case event.kind
     when 'move' then hover(label_at(event.x, event.y))
+    when 'leave' then hover('')
     when 'down' then press(label_at(event.x, event.y))
     end
   end

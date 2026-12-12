@@ -425,6 +425,7 @@ class SystemMonitor < App
   def mouse(event)
     case event.kind
     when 'move' then hover(event.x, event.y)
+    when 'leave' then hover(-1, -1)
     when 'down' then press(event.x, event.y)
     when 'wheel' then scroll_log(-event.wheel * 3)
     end

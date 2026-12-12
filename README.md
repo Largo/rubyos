@@ -20,14 +20,17 @@ mouse pointer. Double-click an icon or use the start menu.
 
 | App | What it does |
 |-----|--------------|
-| Terminal | A shell (`help` lists the commands) and `irb` on the running kernel |
-| Code | A Ruby editor with syntax highlighting, auto-indent, undo and a clipboard. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
-| Files | Lists, opens, renames and deletes files; `.rb` files open in Code |
-| Music | A player for five public-domain tunes, played by a synthesizer and an AC97 sound card driver, both in Ruby |
-| Calculator | With operator precedence and parentheses, by its own parser |
-| System Monitor | Memory, a CPU-busy estimate, tasks (with End task) and PCI devices |
-| Clock | An analog clock, a calendar, a stopwatch and a timer |
-| Paint | Brush, line, rectangle, ellipse, flood fill, eraser, undo; saves to Files |
+| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `irb` is a prompt on the running kernel |
+| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
+| Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
+| Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
+| Calculator | With operator precedence, parentheses and percent as on a pocket calculator (200 + 10 % = 220), by its own parser; a history of results to use again |
+| System Monitor | Memory, a CPU-busy estimate, tasks with their CPU share (and End task), PCI devices and the kernel log |
+| Clock | An analog clock, a calendar, a stopwatch, a timer with presets and an alarm |
+| Paint | Brush, line, rectangle, ellipse, text, flood fill, eraser, undo, a color mixer; saves to Files |
+
+Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
+every text field share one clipboard.
 
 Keys for the window manager: Alt+Tab switches windows and Ctrl+W closes one.
 
@@ -136,6 +139,12 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
 - Files live in memory and are lost on reboot. There is no disk or network driver.
+- The clock, the timer and the alarm use the hardware clock, which keeps UTC; there are no time zones.
+  The timer and the alarm show a notification and make no sound.
+- System Monitor's CPU share per task counts 10 ms timer ticks, so short steps are under-counted, and
+  all windows are one task (`desktop`).
+- Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows
+  heredocs, `=begin` and open quotes across lines but not `%w[...]`, `%q(...)` or multi-line regexps.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

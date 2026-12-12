@@ -108,7 +108,6 @@ class CodeToolbar
   MARGIN = 16
   BUTTON_H = 30
   BUTTON_Y = (H - BUTTON_H) / 2
-  ITEM_H = 30 # a row of the file list
   LIST_W = 220
   LIST_TOP = BUTTON_Y + BUTTON_H + 6
   LABELS = ['▶  Run', 'Save', 'Open  ▼', 'New'].freeze
@@ -122,31 +121,31 @@ class CodeToolbar
   def initialize
     @hot_button = -1
     @pressed_button = -1
-    @hot_file = -1
-    @list_open = false
+    @list = DropList.new('No files')
   end
 
-  def list_open? = @list_open
+  def list_open? = @list.open?
+  def close_list = @list.close
 
-  def close_list
-    @list_open = false
-    @hot_file = -1
-  end
+  # the list of files under the Open button: Ruby files first, as many as fit in the window
+  def toggle_list(height)
+    return @list.close if @list.open?
 
-  def toggle_list
-    @list_open = !@list_open
+    names = RubyOS.files.names
+    ruby_first = names.select { |name| name.end_with?('.rb') } + names.reject { |name| name.end_with?('.rb') }
+    @list.open(ruby_first, button_x(OPEN), LIST_TOP, LIST_W, height - LIST_TOP - MARGIN)
   end
 
   # ---- the pointer ----
 
   # true when what the pointer is on changed (and the toolbar must be drawn)
-  def hover?(x, y, height)
-    button = @list_open ? -1 : button_at(x, y)
-    file = @list_open ? file_at(x, y, height) : -1
-    return false if button == @hot_button && file == @hot_file
+  def hover?(x, y)
+    return @list.hover?(x, y) if @list.open?
+
+    button = button_at(x, y)
+    return false if button == @hot_button
 
     @hot_button = button
-    @hot_file = file
     true
   end
 
@@ -163,10 +162,7 @@ class CodeToolbar
   end
 
   # the name of the file of the open list under the point, or ''
-  def file_under(x, y, height)
-    index = file_at(x, y, height)
-    index >= 0 ? shown_files(height)[index] : ''
-  end
+  def file_under(x, y) = @list.item_at(x, y)
 
   # ---- drawing ----
 
@@ -177,20 +173,7 @@ class CodeToolbar
     draw_file_name(canvas, width, file_name, modified)
   end
 
-  def draw_list(canvas, height, current_file)
-    left, top, list_w, list_h = list_rect(height)
-    canvas.shadow(left, top, list_w, list_h, 10, 12, 90)
-    canvas.rrect(left, top, list_w, list_h, 10, 0xFF2C2F3C)
-    canvas.rrect_line(left, top, list_w, list_h, 10, Theme::BORDER)
-    names = shown_files(height)
-    canvas.text(left + 16, top + 13, 'No files', Theme::DIM, Gfx::UI) if names.empty?
-    names.each_with_index do |name, index|
-      y = top + 6 + (index * ITEM_H)
-      canvas.rrect(left + 6, y, list_w - 12, ITEM_H, 6, Theme::SELECTION) if index == @hot_file
-      color = name == current_file ? Theme::BLUE : Theme::TEXT
-      UI.text_fit(canvas, left + 16, y + 7, name, list_w - 32, color)
-    end
-  end
+  def draw_list(canvas, current_file) = @list.draw(canvas, current_file)
 
   private
 
@@ -210,7 +193,7 @@ class CodeToolbar
   def draw_button(canvas, index, running)
     base = index == RUN ? Theme::ACCENT : 0xFF30333F
     color = base
-    color = Gfx.mix(base, 0xFFFFFFFF, 0.12) if index == @hot_button || (index == OPEN && @list_open)
+    color = Gfx.mix(base, 0xFFFFFFFF, 0.12) if index == @hot_button || (index == OPEN && @list.open?)
     color = Gfx.mix(base, 0xFF000000, 0.2) if index == @pressed_button
     color = Gfx.mix(base, Theme::PANEL, 0.5) if index == RUN && running
     canvas.rrect(button_x(index), BUTTON_Y, WIDTHS[index], BUTTON_H, 8, color)
@@ -228,31 +211,6 @@ class CodeToolbar
     canvas.circle(name_end + 12, H / 2, 4, Theme::ORANGE) if modified
     hint_x = width - MARGIN - canvas.text_w(HINT, Gfx::SMALL)
     canvas.text(hint_x, (H - 15) / 2, HINT, Theme::FAINT, Gfx::SMALL) if hint_x > name_end + 40
-  end
-
-  # the files the list shows, Ruby files first
-  def listed_files
-    names = RubyOS.files.names
-    names.select { |name| name.end_with?('.rb') } + names.reject { |name| name.end_with?('.rb') }
-  end
-
-  # the files that fit in the list above the bottom of the window
-  def shown_files(height)
-    fitting = [(height - LIST_TOP - MARGIN - 12) / ITEM_H, 1].max
-    listed_files.first(fitting)
-  end
-
-  def list_rect(height)
-    count = [shown_files(height).size, 1].max
-    [button_x(OPEN), LIST_TOP, LIST_W, (count * ITEM_H) + 12]
-  end
-
-  def file_at(x, y, height)
-    left, top, list_w, list_h = list_rect(height)
-    return -1 if x < left || x >= left + list_w || y < top + 6 || y >= top + list_h - 6
-
-    index = (y - top - 6) / ITEM_H
-    index < shown_files(height).size ? index : -1
   end
 end
 
@@ -561,6 +519,7 @@ class Code < App
   def mouse(event)
     case event.kind
     when 'move' then hover(event.x, event.y)
+    when 'leave' then hover(-1, -1)
     when 'down' then press(event)
     when 'drag' then drag(event.x, event.y)
     when 'up' then release(event.x, event.y)
@@ -569,7 +528,7 @@ class Code < App
   end
 
   def hover(x, y)
-    changed if @toolbar.hover?(x, y, height)
+    changed if @toolbar.hover?(x, y)
   end
 
   def press(event)
@@ -595,7 +554,7 @@ class Code < App
   end
 
   def press_file_list(x, y)
-    name = @toolbar.file_under(x, y, height)
+    name = @toolbar.file_under(x, y)
     @toolbar.close_list
     open_file(name) unless name.empty?
     changed
@@ -606,7 +565,7 @@ class Code < App
     case @toolbar.release(x, y)
     when CodeToolbar::RUN then request_run
     when CodeToolbar::SAVE then save
-    when CodeToolbar::OPEN then @toolbar.toggle_list
+    when CodeToolbar::OPEN then @toolbar.toggle_list(height)
     when CodeToolbar::NEW then new_buffer
     end
     changed
@@ -699,7 +658,7 @@ class Code < App
       @prompt.draw(canvas, TOOLBAR_H, width) if @prompt.open?
       draw_editor(canvas)
       draw_output(canvas) if output_h > 0
-      @toolbar.draw_list(canvas, height, @file_name) if @toolbar.list_open?
+      @toolbar.draw_list(canvas, @file_name) if @toolbar.list_open?
     else
       row = @buffer.cursor_line - @scroll_line
       draw_cursor_line(canvas, line_y(row)) if row >= 0 && row < visible_lines

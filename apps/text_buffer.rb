@@ -21,7 +21,7 @@ class TextBuffer
   UNDO_LIMIT = 200
   OPENING_BRACKETS = '([{'.freeze
   CLOSING_BRACKETS = ')]}'.freeze
-  QUOTES = %("'`).freeze
+  QUOTES = "\"'`".freeze
   BRACKET_SEARCH_LINES = 400 # how far a matching bracket is looked for
   INDENT = '  '.freeze
   # a line that starts with one of these opens a block: Enter indents after it
@@ -374,11 +374,15 @@ class TextBuffer
     changed
   end
 
+  # what closes the bracket or quote char, or '' for any other character
   def closer_for(char)
-    index = OPENING_BRACKETS.index(char)
-    return CLOSING_BRACKETS[index] if index
-
-    QUOTES.include?(char) ? char : ''
+    case char
+    when '(' then ')'
+    when '[' then ']'
+    when '{' then '}'
+    when '"', "'", '`' then char
+    else ''
+    end
   end
 
   # [line, column, line, column] of the bracket beside the cursor and its

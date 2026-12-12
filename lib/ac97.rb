@@ -45,9 +45,10 @@ class AC97
   BUFFER_UNDERRUN_SILENT = 0x4000_0000 # BUP: play zeros after the last buffer
 
   MUTE = 0x8000
-  # the master volume takes 1.5 dB from the sound per step; 0 to 100
-  # percent are spread over this many steps
-  VOLUME_STEPS = 24
+  # The master volume register counts steps of attenuation, 0 (full) to 63.
+  # Real codecs take 1.5 dB per step; QEMU's scales the sound linearly with
+  # (63 - steps), so the percent is squared to make the slider feel even there.
+  QUIETEST_STEP = 63
 
   PREFERRED_RATE = 22_050
   FIXED_RATE = 48_000
@@ -98,7 +99,7 @@ class AC97
     @volume_percent = percent.clamp(0, 100)
     return unless @present
 
-    steps = (100 - @volume_percent) * VOLUME_STEPS / 100
+    steps = QUIETEST_STEP - (QUIETEST_STEP * @volume_percent * @volume_percent / 10_000)
     level = @volume_percent == 0 ? MUTE : (steps << 8) | steps # left and right
     HW.hw_outw(@mixer + MASTER_VOLUME, level)
   end

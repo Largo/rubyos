@@ -16,14 +16,14 @@ class Paint < App
   IMAGE_H = 380
   MARGIN = 16
   TOOL_W = 60
-  TOOL_H = 52
+  TOOL_H = 48
   SMALL_TOOL_H = 32 # without the label, in a low window
   AREA_X = MARGIN + TOOL_W + MARGIN
   AREA_Y = 64
   SWATCH = 26
   SWATCH_STEP = SWATCH + 6
   UNDO_STEPS = 8
-  FILE_FIELD_W = 200
+  FILE_FIELD_W = 176
   BAR_LABELS = %w[Open Save Undo Clear].freeze
   BAR_BUTTON_W = 64
   SCROLL_STEP = 40
@@ -65,7 +65,7 @@ class Paint < App
 
   # ---- layout: the palette wraps and the tools shrink in a small window ----
 
-  def tool_h = height >= 540 ? TOOL_H : SMALL_TOOL_H
+  def tool_h = height >= 490 ? TOOL_H : SMALL_TOOL_H
   def tool_rect(index) = [MARGIN, MARGIN + (index * (tool_h + 6)), TOOL_W, tool_h]
   def swatches_per_row = [(width - AREA_X - MARGIN - 56) / SWATCH_STEP, 1].max
   # the swatches are the palette and the custom color
@@ -166,7 +166,7 @@ class Paint < App
     return unless h == TOOL_H
 
     label = tool == 'Rectangle' ? 'Rect' : tool
-    c.text_center(x, y + 32, w, 16, label, tool == @tool ? Theme::TEXT : Theme::DIM, Gfx::SMALL)
+    c.text_center(x, y + 30, w, 16, label, tool == @tool ? Theme::TEXT : Theme::DIM, Gfx::SMALL)
   end
 
   def draw_sizes(c)
@@ -208,13 +208,13 @@ class Paint < App
     end
   end
 
-  # the size of the picture and of the brush, right of the palette when there is room
+  # the size of the picture and of the brush, right of the file bar when there is room
   def draw_status(c)
-    brush = @tool == 'Text' ? "text #{c.font_h(TEXT_FONTS[@size])} px" : "brush #{(2 * radius) + 1} px"
-    status = "#{IMAGE_W} × #{IMAGE_H}  •  #{brush}"
+    pixels = @tool == 'Text' ? c.font_h(TEXT_FONTS[@size]) : (2 * radius) + 1
+    status = "#{IMAGE_W} × #{IMAGE_H} • #{pixels} px"
     x = width - MARGIN - c.text_w(status, Gfx::SMALL)
-    last_swatch = swatch_rect([PALETTE.size, swatches_per_row - 1].min)
-    c.text(x, palette_y + 12, status, Theme::FAINT, Gfx::SMALL) if x > last_swatch[0] + SWATCH + 16
+    _, left, button_w = bar_buttons.last
+    c.text(x, MARGIN + 9, status, Theme::FAINT, Gfx::SMALL) if x > left + button_w + 10
   end
 
   # ---- the mouse ----
@@ -225,6 +225,7 @@ class Paint < App
     when 'drag' then drag(event.x, event.y)
     when 'up' then release
     when 'move' then hover(event.x, event.y)
+    when 'leave' then hover(-1, -1)
     when 'wheel' then scroll_view(0, event.wheel * SCROLL_STEP)
     end
   end
