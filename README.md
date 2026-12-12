@@ -33,6 +33,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
 | Weather | The weather of a place, fetched from wttr.in over RubyOS's own network card driver and TCP/IP stack, with pictures drawn in Ruby ([docs/NETWORK.md](docs/NETWORK.md)) |
 | Wire | A packet inspector: every Ethernet frame the network stack sends or receives, live, with the time, the direction, the protocol and a line in words (“Who has 10.0.2.2? Tell 10.0.2.15”); a click shows the decoded headers, whether each checksum is right, and the bytes. Filters by protocol, port, address and direction ([docs/NETWORK.md](docs/NETWORK.md#watching-the-packets)) |
+| Race | One Ruby file, run twice side by side: compiled into the kernel by Spinel, and the same text interpreted by Fluxpinel, with the time of each and how many times faster the compiled code was ([The race](#the-race)) |
 | Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
 | About | The version, what is Ruby and what is not, memory, credits |
 
@@ -112,6 +113,42 @@ The last version that worked keeps moving, and the error is shown in a strip und
 How it works: `lib/live.rb` has a compiled `LiveApp` that owns the window and passes every event
 on with `Fluxpinel.call(object, 'draw', [canvas])`, the interpreter's call into an object of a script. The
 canvas is not copied on the way, because both sides live on one heap. Limits are [below](#limits).
+## The race
+
+RubyOS has the same Ruby in two forms: the kernel, which Spinel compiled ahead of time, and whatever
+Fluxpinel interprets while the system runs. Race puts them side by side. Each scene is one file in
+`apps/race/`. Spinel compiles it into the kernel with everything else, and the kernel also carries
+the file's text (`apps/race/sources.rb`, written by `tools/race_sources.rb`) and gives it to the
+interpreter. The window shows that text under the two pictures.
+
+| Scene | What it measures |
+|-------|------------------|
+| Mandelbrot | Floating point in a `while` loop: a 192 × 120 picture, a little deeper into the set each time |
+| Plasma | Integer arithmetic and Array lookups: four sine waves from a table, through a palette |
+| Queens | Method calls and recursion, no picture: the 352 ways to place nine queens on a 9 × 9 board |
+
+Both sides work in slices of a few milliseconds from the app's `tick`, so the desktop keeps
+repainting and the other windows stay usable. Only the scene's own code is timed, with the timer
+chip's counter, about a microsecond fine. Handing the pixels to the window is left out on both sides.
+The ratio compares the interpreter's newest finished picture with the compiled picture of the same number.
+
+What it showed here, on 2026-12-12, on an 8-core PC that was also running other builds. Each row is one
+round read off the window; a second run gave ratios up to a third higher or lower, so take them as rough:
+
+| Scene | Where | Compiled | Interpreted | Ratio |
+|-------|-------|----------|-------------|-------|
+| Mandelbrot | Browser (headless Chromium) | 1.59 ms | 358 ms | 224× |
+| Plasma | Browser | 0.445 ms | 56.1 ms | 126× |
+| Queens | Browser | 1.59 ms | 96.5 ms | 60× |
+| Mandelbrot | PC kernel in QEMU | 25.5 ms | 3.43 s | 134× |
+| Plasma | PC kernel in QEMU | 1.61 ms | 592 ms | 367× |
+| Queens | PC kernel in QEMU | 5.87 ms | 687 ms | 117× |
+
+QEMU emulated the processor here (no KVM), which makes everything slower and floating point most of
+all, so the PC rows say little about a real PC: Race has not been run on real hardware.
+
+The ratio depends on the scene and on the machine, which is the point of measuring it where it runs.
+1, 2 and 3 choose the scene, Space pauses, R restarts, ↑ and ↓ scroll the source.
 
 ## What is Ruby and what isn't
 
@@ -130,6 +167,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
 | `apps/` | The apps |
+| `apps/` | The apps; `apps/race/` has the scenes of Race, which are also handed to the interpreter as text |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 | `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
 
@@ -333,6 +371,11 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   frames that pass while they are open (the newest 256), and in the browser those are the frames
   between RubyOS and the page, not what leaves your computer. More in
   [docs/NETWORK.md](docs/NETWORK.md).
+- Race compares Spinel with Fluxpinel only: there is no CRuby in RubyOS to race against. Its interpreted
+  side includes the few microseconds it takes to hand each slice to the interpreter. The compiled side
+  makes at most one picture per frame of the desktop, however fast it is; the time shown is that of the
+  picture itself. The source under the pictures cannot be edited there. While Race is open and not
+  paused it uses up to about 30 ms of every frame, so the rest of the desktop is slower.
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
   the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.

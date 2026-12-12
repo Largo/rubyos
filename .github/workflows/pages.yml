@@ -27,6 +27,8 @@ jobs:
       - run: gem install rubocop -v 1.92.2 --no-document
       - run: rubocop
       - run: ruby test/rubyfs_test.rb
+      - run: ruby test/race_test.rb
+      - run: ruby tools/race_sources.rb --check
 
   build:
     runs-on: ubuntu-24.04

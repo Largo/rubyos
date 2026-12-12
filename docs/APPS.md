@@ -244,6 +244,23 @@ dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
 - `Serial.lines`: the last 200 lines of the kernel log. `Task#busy_ticks`: the
   10 ms ticks the scheduler counted inside a task's steps.
 
+## Race scenes (`apps/race/`)
+
+Race runs one file twice: compiled into the kernel, and as text in the interpreter. A scene is a
+class in a file of its own that both Spinel and Fluxpinel accept and that uses nothing but itself
+(no `Canvas`, no other class of the kernel: the interpreted copy must not call compiled code):
+
+- `initialize(width, height)`, `units` (the units of work in a round: rows of a picture),
+  `start(round)`, `advance(count)` (does at most `count` more units and answers how many of the
+  round are done), `pixels` (an Array of `0xAARRGGBB` Integers, `width * height` of them).
+- No `#{...}` and no backslash in the file: `tools/race_sources.rb` copies it into a heredoc.
+
+After changing a scene run `ruby tools/race_sources.rb`: it writes `apps/race/sources.rb`, the
+files' text as Strings (`--check` fails when that file is out of date). To add a scene, add it to
+the tool's `SCENES`, to `RaceScenes` and to the `case`s of `CompiledEngine` in `apps/race/engines.rb`.
+`RaceLane` times only `advance`, with `PreciseTime.micros` (the timer chip's counter, about a
+microsecond fine; in `apps/system_monitor.rb`).
+
 ## Build and test
 
 ```sh
