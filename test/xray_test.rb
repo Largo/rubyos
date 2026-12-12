@@ -174,7 +174,8 @@ class XrayWasmSizesTest < Minitest::Test
   def object_file
     imports = [2] + named('env') + named('f') + [0, 0] + named('env') + named('m') + [2, 0, 1]
     code = [2, 2, 0, 0x0B, 3, 0, 1, 0x0B]
-    symbols = [4, 0, 0x10, 0] + [0, 0, 1] + named('sp_A_x') + [1, 0] + named('d') + [0, 0, 4] + [0, 2, 2] + named('sp_A_y')
+    data = [1, 0] + named('d') + [0, 0, 4]
+    symbols = [4, 0, 0x10, 0] + [0, 0, 1] + named('sp_A_x') + data + [0, 2, 2] + named('sp_A_y')
     linking = named('linking') + [2, 8, symbols.size] + symbols
     ("\0asm\1\0\0\0".bytes + section(2, imports) + section(10, code) + section(0, linking)).pack('C*')
   end
