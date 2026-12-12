@@ -11,10 +11,15 @@ require_relative 'calculator'
 require_relative 'system_monitor'
 require_relative 'clock'
 require_relative 'paint'
+require_relative 'notes'
+require_relative 'gem_miner'
+require_relative 'settings'
+require_relative 'about'
 
 module Apps
   # "System Monitor", not "Monitor": Spinel takes the bare name for Ruby's Monitor class
-  NAMES = ['Terminal', 'Code', 'Files', 'Music', 'Calculator', 'System Monitor', 'Clock', 'Paint'].freeze
+  NAMES = ['Terminal', 'Code', 'Files', 'Music', 'Calculator', 'System Monitor', 'Clock', 'Paint',
+           'Notes', 'Gem Miner', 'Settings', 'About'].freeze
 
   def self.make(name)
     case name
@@ -26,6 +31,10 @@ module Apps
     when 'System Monitor' then SystemMonitor.new
     when 'Clock' then ClockApp.new
     when 'Paint' then Paint.new
+    when 'Notes' then Notes.new
+    when 'Gem Miner' then GemMiner.new
+    when 'Settings' then Settings.new
+    when 'About' then About.new
     end
   end
 end

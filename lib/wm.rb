@@ -217,7 +217,7 @@ class WM
   end
 
   def tick_chrome
-    now = Clock.hm
+    now = Clock.label
     if now != @clock
       @clock = now
       damage(@w - 160, @h - TASKBAR_H, 160, TASKBAR_H)
@@ -424,8 +424,8 @@ class WM
   end
 
   # ---- the start menu ----
-  def menu_rect = [8, @h - TASKBAR_H - 8 - menu_h, MENU_W, menu_h]
-  def menu_h = 70 + (RubyOS.app_names.size * 44) + 54
+  def menu_rect = [8, @h - TASKBAR_H - 8 - menu_h, menu_columns * menu_column_w, menu_h]
+  def menu_h = 70 + (menu_rows * 44) + 54
 
   def toggle_menu
     damage_menu
@@ -450,9 +450,10 @@ class WM
     return -1 unless menu_contains?(x, y)
 
     r = menu_rect
-    i = (y - r[1] - 62) / 44
+    row = (y - r[1] - 62) / 44
+    i = (((x - r[0]) / menu_column_w) * MENU_ROWS) + row
     n = RubyOS.app_names.size
-    return i if y >= r[1] + 62 && i >= 0 && i < n
+    return i if y >= r[1] + 62 && row < MENU_ROWS && i < n
     return n if y >= r[1] + r[3] - 48
 
     -1
@@ -519,7 +520,7 @@ class WM
     @fy1 = y1
     b.clip(x0, y0, x1 - x0, y1 - y0)
     b.copy_area(@bg, x0, y0, x1 - x0, y1 - y0)
-    draw_icons(b) if x0 < ICON + 80
+    draw_icons(b) if x0 < icons_right
     @windows.each { |win| draw_window(b, win) unless win.minimized || !overlaps?(win.bounds, x0, y0, x1, y1) }
     draw_taskbar(b) if y1 > @h - TASKBAR_H
     draw_menu(b) if @menu_open
@@ -565,9 +566,9 @@ class WM
     b.fill(0, y, @w, 1, 0x30FFFFFF)
     # the start button: a small ruby
     b.rrect(8, y + 6, 40, 36, 8, @menu_open ? 0x50FFFFFF : 0x20FFFFFF)
-    b.tri(18, y + 18, 38, y + 18, 28, y + 34, Theme::ACCENT)
-    b.tri(21, y + 12, 35, y + 12, 38, y + 18, 0xFFFF6B95)
-    b.tri(21, y + 12, 18, y + 18, 38, y + 18, 0xFFFF6B95)
+    b.tri(18, y + 18, 38, y + 18, 28, y + 34, Theme.accent)
+    b.tri(21, y + 12, 35, y + 12, 38, y + 18, Theme.accent_light)
+    b.tri(21, y + 12, 18, y + 18, 38, y + 18, Theme.accent_light)
     taskbar_buttons.each do |win, x|
       on = win == @focus && !win.minimized
       b.rrect(x, y + 6, 160, 36, 8, on ? 0x40FFFFFF : 0x18FFFFFF)
@@ -575,10 +576,10 @@ class WM
       b.clip(x, y, 152, TASKBAR_H)
       b.text(x + 40, y + 16, win.app.title, win.minimized ? Theme::DIM : Theme::TEXT, Gfx::UI)
       b.clip(@fx0, @fy0, @fx1 - @fx0, @fy1 - @fy0) # back to the frame's clip
-      b.fill(x + 70, y + 40, 20, 2, Theme::ACCENT) if on
+      b.fill(x + 70, y + 40, 20, 2, Theme.accent) if on
     end
     b.text(@w - 120, y + 7, @clock, Theme::TEXT, Gfx::BOLD)
-    b.text(@w - 120, y + 26, format('%04d-%02d-%02d', Clock.year, Clock.month, Clock.day), Theme::DIM, Gfx::SMALL)
+    b.text(@w - 120, y + 26, Clock.date_label, Theme::DIM, Gfx::SMALL)
   end
 
   def draw_menu(b)
@@ -592,11 +593,12 @@ class WM
     b.text(x + 20, y + 18, 'RubyOS', Theme::TEXT, Gfx::TITLE)
     b.text(x + 130, y + 26, 'everything here is Ruby', Theme::DIM, Gfx::SMALL)
     RubyOS.app_names.each_with_index do |name, i|
-      iy = y + 62 + (i * 44)
-      b.rrect(x + 10, iy, r[2] - 20, 40, 8, 0x30FFFFFF) if i == @menu_hot
+      ix = x + ((i / MENU_ROWS) * menu_column_w)
+      iy = y + 62 + ((i % MENU_ROWS) * 44)
+      b.rrect(ix + 10, iy, menu_column_w - 20, 40, 8, 0x30FFFFFF) if i == @menu_hot
       app = RubyOS.sample(name)
-      WM.draw_icon(b, x + 20, iy + 6, 28, app.icon_color, app.icon_glyph)
-      b.text(x + 60, iy + 11, name, Theme::TEXT, Gfx::UI)
+      WM.draw_icon(b, ix + 20, iy + 6, 28, app.icon_color, app.icon_glyph)
+      b.text(ix + 60, iy + 11, name, Theme::TEXT, Gfx::UI)
     end
     n = RubyOS.app_names.size
     fy = y + r[3] - 48
@@ -613,7 +615,7 @@ class WM
       b.shadow(x, y, w, 40, 10, 16, 110)
       b.copy_area(@frost, x, y, w, 40)
       b.rrect(x, y, w, 40, 10, 0xD8202232)
-      b.fill(x, y + 10, 3, 20, Theme::ACCENT)
+      b.fill(x, y + 10, 3, 20, Theme.accent)
       b.text(x + 20, y + 12, text, Theme::TEXT, Gfx::UI)
     end
   end
