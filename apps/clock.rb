@@ -10,22 +10,25 @@ class ClockApp < App
   FACE_SIZE = 300
   CALENDAR_CELL_W = 38
   CALENDAR_CELL_H = 28
+  CLOCK_VIEW_W = FACE_SIZE + 32 + (7 * CALENDAR_CELL_W) # the face, a gap and the calendar
   BUTTON_W = 120
   BUTTON_H = 40
   RING_RADIUS = 118
   RING_WIDTH = 10
   TIMER_STEP = 60 * 100 # a minute in Port.ticks
+  LENGTH_BUTTONS = ['– 1 min', '+ 1 min'].freeze
 
   def title = 'Clock'
   def icon_glyph = '○'
   def icon_color = 0xFFF59E0B
-  def initial_size = [620, 404]
+  def initial_size = [630, 404]
 
   def initialize
     super
     @view = 0
     @hover = ''
     @face = nil
+    @ring = nil
     @second = -1
     @read_at = 0
     @stopwatch_started = 0 # Port.ticks when it last started
@@ -76,6 +79,7 @@ class ClockApp < App
 
   def tick_timer(now)
     return unless @timer_running
+    return timer_finished if now >= @timer_deadline
 
     seconds_left = timer_seconds_left(now)
     return if seconds_left == @shown_count
@@ -122,7 +126,7 @@ class ClockApp < App
 
   # ---- the clock view ----
 
-  def face_left = MARGIN
+  def face_left = [(width - CLOCK_VIEW_W) / 2, MARGIN].max
   def face_top = MARGIN + SEGMENT_H + 32
 
   def draw_clock(canvas)
@@ -133,7 +137,7 @@ class ClockApp < App
     canvas.draw(@face, face_left, face_top)
     draw_hands(canvas, hour, minute, second)
     draw_digital(canvas, hour, minute, second)
-    draw_calendar(canvas, face_left + FACE_SIZE + 32, face_top + 120)
+    draw_calendar(canvas, face_left + FACE_SIZE + 32, face_top + 104)
   end
 
   def draw_hands(canvas, hour, minute, second)
@@ -255,16 +259,26 @@ class ClockApp < App
     now = Port.ticks
     left = timer_ticks_left(now)
     center_x, center_y = ring_center
-    ClockFace.ring(canvas, center_x, center_y, RING_RADIUS, RING_WIDTH, left.to_f / @timer_length, Theme::ACCENT)
+    @ring ||= TimerRing.new(RING_RADIUS, RING_WIDTH)
+    @ring.draw(canvas, center_x, center_y, left.to_f / @timer_length, Theme::ACCENT)
     seconds = timer_seconds_left(now)
     canvas.text_center(center_x - 100, center_y - 44, 200, 70, format('%d:%02d', seconds / 60, seconds % 60),
                        Theme::TEXT, Gfx::HUGE)
     total = @timer_length / 100
     canvas.text_center(center_x - 100, center_y + 26, 200, 20, format('of %d:%02d', total / 60, total % 60),
                        Theme::DIM, Gfx::UI)
-    timer_buttons.each do |label, x|
-      canvas.button(x, timer_buttons_y, BUTTON_W - 24, BUTTON_H, label, hot: @hover == label,
-                                                                        primary: label == timer_toggle_label)
+    timer_buttons.each { |label, x| draw_timer_button(canvas, label, x) }
+  end
+
+  # the length can't change while the timer runs: those buttons are dimmed then
+  def draw_timer_button(canvas, label, x)
+    w = BUTTON_W - 24
+    y = timer_buttons_y
+    if @timer_running && LENGTH_BUTTONS.include?(label)
+      canvas.rrect_line(x, y, w, BUTTON_H, 7, Theme::BORDER)
+      canvas.text_center(x, y, w, BUTTON_H, label, Theme::FAINT, Gfx::UI)
+    else
+      canvas.button(x, y, w, BUTTON_H, label, hot: @hover == label, primary: label == timer_toggle_label)
     end
   end
 
@@ -278,7 +292,7 @@ class ClockApp < App
 
   # [label, x] of the buttons under the ring
   def timer_buttons
-    labels = ['– 1 min', timer_toggle_label, '+ 1 min', 'Reset']
+    labels = [LENGTH_BUTTONS[0], timer_toggle_label, LENGTH_BUTTONS[1], 'Reset']
     step = BUTTON_W - 24 + 12
     x = (width - (labels.size * step) + 12) / 2
     buttons = []
@@ -334,8 +348,7 @@ class ClockApp < App
   def press(label)
     index = VIEWS.index(label)
     if index
-      @view = index
-      @shown_count = -1
+      show_view(index)
     else
       press_button(label)
     end
@@ -354,10 +367,19 @@ class ClockApp < App
     end
   end
 
+  def show_view(index)
+    @view = index
+    @shown_count = -1
+  end
+
+  # Space starts and stops the stopwatch or the timer; Tab moves to the next view
   def key(event)
     case event.name
-    when 'space' then press_button(@view == 1 ? stopwatch_toggle_label : timer_toggle_label)
-    when 'tab' then @view = (@view + 1) % VIEWS.size
+    when 'space'
+      return if @view == 0
+
+      press_button(@view == 1 ? stopwatch_toggle_label : timer_toggle_label)
+    when 'tab' then show_view((@view + 1) % VIEWS.size)
     else return
     end
     invalidate
@@ -395,9 +417,11 @@ class ClockApp < App
     end
   end
 
+  # from the timer task, or from tick when that task was ended
   def timer_finished
-    @timer_running = false
-    @timer_task = 0
+    return unless @timer_running
+
+    stop_timer_task
     @timer_left = @timer_length
     RubyOS.wm.notify("Timer done: #{@timer_length / 6000} min")
     invalidate
@@ -492,18 +516,36 @@ module ClockFace
          center_y - (cos * length), thickness, color)
   end
 
-  # a line of the given thickness with round ends
+  # A line of the given thickness with round ends. Each row only visits the
+  # few pixels near the line, not the whole bounding box: the second hand is
+  # redrawn every second, under emulation.
   def self.line(canvas, x0, y0, x1, y1, thickness, color)
     reach = (thickness / 2.0) + 0.5
     segment = [x0, y0, x1 - x0, y1 - y0]
-    left = ([x0, x1].min - reach).floor
-    right = ([x0, x1].max + reach).ceil
     py = ([y0, y1].min - reach).floor
     bottom = ([y0, y1].max + reach).ceil
     while py <= bottom
-      line_row(canvas, py, left, right, segment, reach, color)
+      left, right = row_span(segment, py + 0.5, reach)
+      line_row(canvas, py, left, right, segment, reach, color) if left <= right
       py += 1
     end
+  end
+
+  # [left, right]: the pixels of the row at center_y that can be within reach
+  # of the segment; the points of the segment at most reach above or below it,
+  # widened by reach
+  def self.row_span(segment, center_y, reach)
+    x0, y0, along_x, along_y = segment
+    first = 0.0
+    last = 1.0
+    if along_y != 0.0
+      first = ((center_y - reach - y0) / along_y).clamp(0.0, 1.0)
+      last = ((center_y + reach - y0) / along_y).clamp(0.0, 1.0)
+      first, last = last, first if first > last
+    end
+    near_x = x0 + (first * along_x)
+    far_x = x0 + (last * along_x)
+    [([near_x, far_x].min - reach).floor, ([near_x, far_x].max + reach).ceil]
   end
 
   # one row of a line: each pixel covered by how near its center is to the segment
@@ -525,34 +567,55 @@ module ClockFace
       px += 1
     end
   end
+end
 
-  # A ring around (center_x, center_y): the share 0.0..1.0 of it, clockwise
-  # from twelve, in color and the rest in the border color
-  def self.ring(canvas, center_x, center_y, radius, thickness, share, color)
-    limit = share * 2 * Math::PI
-    py = center_y - radius - 1
-    while py <= center_y + radius + 1
-      ring_row(canvas, py, [center_x, center_y, radius, thickness], limit, color)
-      py += 1
+# The timer's ring. Its pixels, their angle and their anti-aliasing coverage
+# are worked out once; drawing it then only compares angles.
+class TimerRing
+  def initialize(radius, thickness)
+    @offsets_x = []
+    @offsets_y = []
+    @angles = []
+    @coverages = []
+    outer = radius + 0.5
+    inner = radius - thickness - 0.5
+    dy = -radius - 1
+    while dy <= radius + 1
+      scan_row(dy, inner, outer)
+      dy += 1
     end
   end
 
-  def self.ring_row(canvas, py, ring, limit, color)
-    center_x, center_y, radius, thickness = ring
-    outer = radius + 0.5
-    inner = radius - thickness - 0.5
-    dy = py + 0.5 - center_y
-    px = center_x - radius - 1
-    while px <= center_x + radius + 1
-      dx = px + 0.5 - center_x
-      distance = Math.sqrt((dx * dx) + (dy * dy))
+  def scan_row(dy, inner, outer)
+    dx = -outer.ceil
+    while dx <= outer.ceil
+      center_x = dx + 0.5
+      center_y = dy + 0.5
+      distance = Math.sqrt((center_x * center_x) + (center_y * center_y))
       if distance > inner && distance < outer
-        coverage = [outer - distance, distance - inner, 1.0].min
-        angle = Math.atan2(dx, -dy)
-        angle += 2 * Math::PI if angle < 0
-        canvas.plot(px, py, angle <= limit ? color : Theme::BORDER, (coverage * 255).to_i)
+        add_pixel(dx, dy, center_x, center_y, [outer - distance, distance - inner, 1.0].min)
       end
-      px += 1
+      dx += 1
+    end
+  end
+
+  def add_pixel(dx, dy, center_x, center_y, coverage)
+    angle = Math.atan2(center_x, -center_y) # clockwise from twelve
+    angle += 2 * Math::PI if angle < 0
+    @offsets_x << dx
+    @offsets_y << dy
+    @angles << angle
+    @coverages << (coverage * 255).to_i
+  end
+
+  # the share 0.0..1.0 of the ring, clockwise from twelve, in color; the rest in the border color
+  def draw(canvas, center_x, center_y, share, color)
+    limit = share * 2 * Math::PI
+    index = 0
+    while index < @angles.size
+      shade = @angles[index] <= limit ? color : Theme::BORDER
+      canvas.plot(center_x + @offsets_x[index], center_y + @offsets_y[index], shade, @coverages[index])
+      index += 1
     end
   end
 end

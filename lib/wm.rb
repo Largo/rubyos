@@ -192,11 +192,10 @@ class WM
     @windows.each { |win| win.app.tick unless win.minimized }
     tick_chrome
     @windows.each do |win|
-      next unless win.dirty
+      # a minimized window keeps its dirty flag, so it is drawn when restored
+      next unless win.dirty && !win.minimized
 
       win.dirty = false
-      next if win.minimized
-
       win.canvas.noclip
       win.app.draw(win.canvas)
       damage(win.x, win.y + Window::TITLE_H, win.cw, win.ch)

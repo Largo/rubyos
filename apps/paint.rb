@@ -19,7 +19,7 @@ class Paint < App
   UNDO_STEPS = 8
   FILE_FIELD_W = 200
 
-  def title = "Paint — #{@file_name}"
+  def title = @file_name.empty? ? 'Paint' : "Paint — #{@file_name}"
   def icon_glyph = '★'
   def icon_color = 0xFFD946EF
   def initial_size = [AREA_X + IMAGE_W + MARGIN, AREA_Y + IMAGE_H + 64]
@@ -328,11 +328,20 @@ class Paint < App
   # ---- files ----
 
   def save_file
+    return notify_missing_name if @file_name.empty?
+
     RubyOS.files[@file_name] = PaintFile.encode(@image)
     RubyOS.wm.notify("Saved #{@file_name}")
   end
 
+  def notify_missing_name
+    RubyOS.wm.notify('Type a file name first')
+    nil
+  end
+
   def load_file(name)
+    return notify_missing_name if name.empty?
+
     text = RubyOS.files[name]
     picture = text ? PaintFile.decode(text) : nil
     unless picture
@@ -346,9 +355,13 @@ class Paint < App
     retitle
   end
 
-  # the title bar shows the file name; the window manager repaints it when damaged
+  # The title bar and the taskbar show the file name; the window manager
+  # repaints them when damaged.
   def retitle
-    RubyOS.wm.damage_window(window) if window
+    return unless window
+
+    wm.damage_window(window)
+    wm.damage(0, wm.h - WM::TASKBAR_H, wm.w, WM::TASKBAR_H)
   end
 
   def open_file(name)
@@ -464,6 +477,7 @@ end
 # "count:RRGGBB"; a row equal to the one above is just "=".
 module PaintFile
   HEADER = 'RubyOS paint 1'.freeze
+  MAX_SIDE = 2048 # a damaged or hostile size line must not allocate gigabytes
 
   def self.encode(canvas)
     lines = [HEADER, "#{canvas.w} #{canvas.h}"]
@@ -495,7 +509,8 @@ module PaintFile
     return nil unless lines[0] == HEADER && lines.size >= 2
 
     width, height = lines[1].split.map(&:to_i)
-    return nil unless width && height && width > 0 && height > 0 && lines.size >= height + 2
+    return nil unless width && height && width.between?(1, MAX_SIDE) && height.between?(1, MAX_SIDE)
+    return nil if lines.size < height + 2
 
     canvas = Canvas.new(width, height, Paint::PAPER)
     height.times { |y| decode_row(canvas, y, lines[y + 2]) }
