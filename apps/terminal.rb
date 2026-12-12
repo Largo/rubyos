@@ -57,6 +57,7 @@ class Terminal < App
     'curl' => ['URL', 'fetch a web address over HTTP and print it'],
     'weather' => ['PLACE', 'the weather there, from wttr.in'],
     'ntp' => ['', 'ask a time server for the time'],
+    'tcpdump' => ['[FILTER]', 'print every network frame as it passes: tcpdump dns (again, or Ctrl+C, stops)'],
     'history' => ['', 'the commands typed so far'],
     'fib' => ['N', 'the Nth Fibonacci number, slowly (a benchmark)'],
     'churn' => ['', 'allocate 800 MB to exercise the garbage collector'],
@@ -98,6 +99,9 @@ class Terminal < App
     @request = nil # the same, when it is an HTTP request whose answer is printed at the end
     @weather = false # that request asks wttr.in
     @printed_messages = 0
+    @dump_filter = nil # tcpdump is running: the frames it prints
+    @dump_from = 0 # the number of the last frame it has seen
+    @dumped = 0
     puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd')
     puts_line('Type help, or irb for a live Ruby prompt. Tab completes, ↑ recalls.', Theme::DIM)
   end
@@ -234,6 +238,7 @@ class Terminal < App
 
   def tick
     follow_operation if following?
+    dump_frames if dumping?
     blink
   end
 
@@ -276,14 +281,22 @@ class Terminal < App
 
   def control_key(name)
     case name
-    when 'c' then following? ? stop_following : cancel_line
+    when 'c' then interrupt
     when 'l' then clear
     when 'u' then @input.clear
     when 'v' then @input.insert(Clipboard.text.split("\n")[0].to_s)
     end
   end
 
-  # Ctrl+C: the line typed so far is dropped
+  # Ctrl+C stops what is running: a network operation first, then tcpdump
+  def interrupt
+    if following? then stop_following
+    elsif dumping? then stop_dump
+    else cancel_line
+    end
+  end
+
+  # the line typed so far is dropped
   def cancel_line
     puts_line("#{@prompt}#{@input.text}^C", Theme::DIM)
     @input.clear
@@ -301,6 +314,7 @@ class Terminal < App
 
   def closed
     RubyOS.stdout_sink = nil if RubyOS.stdout_sink == self
+    stop_dump if dumping?
   end
 
   # ---- Tab: the word before the cursor is completed ----
@@ -368,7 +382,7 @@ class Terminal < App
     return if command.nil?
 
     ran_system?(command, args) || ran_files?(command, args) || ran_network?(command, args) ||
-      ran_demo?(command, args) ||
+      ran_capture?(command, args) || ran_demo?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
     RubyOS.wm.drain_stdout
