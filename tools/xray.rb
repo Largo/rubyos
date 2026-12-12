@@ -7,7 +7,8 @@
 #
 # SYMBOLS.JSON is what `spinel --emit-symbol-map` writes, KERNEL.RBS what
 # `spinel --emit-rbs` writes, SIZES.TXT the output of `nm -S` on the object
-# file the C compiler made of KERNEL_RB.C (an empty file: sizes unknown).
+# file the C compiler made of KERNEL_RB.C, or of tools/xray_wasm_sizes.rb
+# (an empty file: sizes unknown).
 # OUT.C holds the data as one array, linked into the kernel. Its layout is
 # described in docs/XRAY.md.
 require 'json'

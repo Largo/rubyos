@@ -243,8 +243,8 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - In the browser's WebAssembly port, interpreted Ruby can nest about 600 calls deep before SystemStackError,
   and compiled code that recurses without end stops the kernel: reload the page.
 - X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
-  before linking, and in a WebAssembly build without Emscripten's `emnm` there are none. Its data adds
-  about 1 MB to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
+  before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
+  to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
 - It has only been run in QEMU and in the browser, not on a real machine.
 
 ## License

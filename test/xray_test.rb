@@ -4,6 +4,7 @@
 require 'minitest/autorun'
 require 'tempfile'
 require_relative '../tools/xray'
+require_relative '../tools/xray_wasm_sizes'
 
 # the kernel's reader calls C for the address of the data and for its bytes
 class Module
@@ -161,5 +162,29 @@ class XrayBuildTest < Minitest::Test
     HW.memory = [0] * 16
     XrayData.instance_variable_set(:@loaded, false)
     refute_predicate XrayData, :present?
+  end
+end
+
+# A WebAssembly object file made by hand: one imported function and a
+# memory, two functions of its own, and the symbol table that names them.
+class XrayWasmSizesTest < Minitest::Test
+  def section(id, bytes) = [id, bytes.size] + bytes
+  def named(text) = [text.bytesize] + text.bytes
+
+  def object_file
+    imports = [2] + named('env') + named('f') + [0, 0] + named('env') + named('m') + [2, 0, 1]
+    code = [2, 2, 0, 0x0B, 3, 0, 1, 0x0B]
+    symbols = [4, 0, 0x10, 0] + [0, 0, 1] + named('sp_A_x') + [1, 0] + named('d') + [0, 0, 4] + [0, 2, 2] + named('sp_A_y')
+    linking = named('linking') + [2, 8, symbols.size] + symbols
+    ("\0asm\1\0\0\0".bytes + section(2, imports) + section(10, code) + section(0, linking)).pack('C*')
+  end
+
+  def test_the_functions_with_their_bytes
+    Tempfile.create('object') do |file|
+      file.binmode
+      file.write(object_file)
+      file.close
+      assert_equal ['00000001 00000003 T sp_A_x', '00000004 00000004 t sp_A_y'], XrayWasmSizes.rows(file.path)
+    end
   end
 end

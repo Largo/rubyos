@@ -15,6 +15,7 @@ The row "About the class" shows the instance variables with their types.
 |-------|------------|
 | `tools/xray_passes.sh` | Two more passes of Spinel over `os.rb`: `--emit-symbol-map` (C function → Ruby method, file and line) and `--emit-rbs` (the signatures). They run beside the C compiler, so the build takes no longer |
 | `tools/xray.rb`, `tools/xray_packer.rb` | Put the data together and write it as `build/xray_data.c`: one array of bytes and the function `hw_xray`, which returns its address. Linked into the kernel |
+| `tools/xray_wasm_sizes.rb` | The size of each function in the WebAssembly object file, read in Ruby (on the PC `nm -S` says it) |
 | `lib/xray_pack.rb` | The compression, and the unpacking the kernel does |
 | `lib/xray_data.rb` | `XrayData`, `XrayClass`, `XrayMethod`: the kernel's reader. It reads the array with `HW.hw_peek8` |
 | `apps/xray.rb`, `apps/xray_listing.rb` | The app |
@@ -52,9 +53,7 @@ pane under the pointer. In a window narrower than 520 pixels only the pane with 
   the runtime, not Fluxpinel. Readers and writers made by `attr_reader` and `attr_accessor` are not
   functions in the C and do not appear.
 - The sizes are measured on the object file, before linking. In the WebAssembly port they are bytes of
-  WebAssembly before the linker's last optimization pass, so the final numbers differ a little; and they
-  are only there when the build finds Emscripten's `emnm` (`EMNM=...` names another one). Without
-  it the app shows signatures, Ruby and C, and no sizes.
+  WebAssembly before the linker's last optimization pass, so the final numbers differ a little.
 - The signatures come from a second run of the compiler on the same source, not from the run that
   wrote the kernel's C. Spinel is deterministic, so they agree; nothing checks it.
 - The C is shown without its `#line` directives and with long lines broken to the pane. The one

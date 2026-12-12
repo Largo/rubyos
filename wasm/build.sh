@@ -39,9 +39,9 @@ $EMCC $OPT -c wasm/sound.c -o "$B/sound.o"
 $EMCC $OPT -c wasm/disk.c -o "$B/disk.o"
 $EMCC $OPT -c wasm/net.c -o "$B/net.o"
 $EMCC $OPT -c wasm/fiber_jspi.c -o "$B/fiber_jspi.o"
-# X-ray's data: the signatures, the C and the size of each function (none without emnm), as one more object
+# X-ray's data: the signatures, the C and the size of each function, as one more object
 wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
-"${EMNM:-emnm}" -S "$B/ruby.o" > "$B/xray_sizes.txt" 2>/dev/null || : > "$B/xray_sizes.txt"
+ruby tools/xray_wasm_sizes.rb "$B/ruby.o" > "$B/xray_sizes.txt"
 ruby tools/xray.rb WebAssembly "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
 $EMCC $OPT -c "$B/xray_data.c" -o "$B/xray.o"
 # JSPI: a Fiber is a stack the engine suspends (wasm/fiber_jspi.c). The module runs in a worker.
