@@ -8,3 +8,5 @@
 /web/qemu/
 /_site/
 /.claude/
+/build-wasm/
+/poc/
