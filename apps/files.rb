@@ -270,7 +270,7 @@ class Files < App
     canvas.fill(SIDEBAR_W, y, canvas.w - SIDEBAR_W, 1, Theme::BORDER)
     count = @visible.size == 1 ? '1 file' : "#{@visible.size} files"
     total = FileCatalog.human_size(@catalog.total_bytes(@visible))
-    summary_end = canvas.text(SIDEBAR_W + MARGIN, y + 8, "#{count}  •  #{total}", Theme::DIM, Gfx::SMALL)
+    summary_end = canvas.text(SIDEBAR_W + MARGIN, y + 8, "#{count}  •  #{total}  •  #{store.storage}", Theme::DIM, Gfx::SMALL)
     hint = 'Enter open   F2 rename   Del delete   Ctrl+N new'
     hint_x = canvas.w - MARGIN - canvas.text_w(hint, Gfx::SMALL)
     canvas.text(hint_x, y + 8, hint, Theme::FAINT, Gfx::SMALL) if hint_x > summary_end + MARGIN

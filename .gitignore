@@ -7,3 +7,4 @@
 *.png
 /web/qemu/
 /_site/
+/.claude/

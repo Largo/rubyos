@@ -1,4 +1,4 @@
-# Tasks and files
+# Tasks
 
 # A process is a Fiber; Fiber.yield is the context switch.
 class Task
@@ -147,31 +147,4 @@ class Scheduler
   ensure
     @stoppable_task = false
   end
-end
-
-# Files in memory. A class of its own: irb shares the kernel's objects, but
-# gets a copy of a plain Hash.
-class FileStore
-  HELLO = <<~'RUBY'.freeze
-    # Press F5 to run
-    puts "Hello from RubyOS!"
-    3.times { |i| puts "line #{i + 1}" }
-  RUBY
-
-  def initialize
-    @files = { 'motd' => "Welcome to RubyOS.\nEverything on this screen is drawn by Ruby.",
-               'todo' => 'write a disk driver',
-               'hello.rb' => HELLO.dup }
-  end
-
-  def [](name) = @files[name]
-  def read(name) = @files.fetch(name)
-  def names = @files.keys.sort
-  def exist?(name) = @files.key?(name)
-
-  def []=(name, text)
-    @files[name] = text
-  end
-
-  def delete(name) = @files.delete(name)
 end

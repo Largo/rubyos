@@ -1,0 +1,138 @@
+# Files on disk
+
+RubyOS keeps its files on the first IDE disk, if there is one. Three pieces, all Ruby:
+
+| File | What it is |
+|------|------------|
+| `lib/ata.rb` | `AtaDisk`: the ATA driver. PIO mode, LBA28, polling (no interrupt): IDENTIFY, READ SECTORS, WRITE SECTORS, CACHE FLUSH on ports `0x1F0`–`0x1F7` and `0x3F6` |
+| `lib/rubyfs.rb` | `RubyFS`: the format below |
+| `lib/files.rb` | `FileStore` (`RubyOS.files`): the files in memory, and when they go to the disk |
+
+`run.sh` and `drive.sh` attach `build/disk.img`, a 16 MB raw image that they create blank when it
+is missing (`RUBYOS_DISK=path` names another one, `RUBYOS_DISK=none` boots without a disk). By hand:
+`-drive file=build/disk.img,format=raw,if=ide`.
+
+`tools/rubyfs.rb IMAGE ls | cat NAME | put NAME | rm NAME` reads and changes an image from the host
+with the same `lib/rubyfs.rb`, while RubyOS is not running on it (like RubyOS, it formats a blank image).
+
+## What happens when
+
+- **Boot.** `FileStore` mounts the disk and reads every file into memory. Apps only ever work on
+  the copies in memory, so nothing in an app waits for the disk.
+- **A change** (`files[name] = text`, `files.delete(name)`) is noted and written by the `disk` task
+  a moment later, one 4 KB block each time the scheduler comes around. Removals go first, so a
+  rename on a full disk works. After the last change the disk is told to empty its write cache.
+- **Reboot** (the Terminal's `reboot`, Restart in the start menu) calls `RubyOS.reboot`, which
+  writes what is still waiting (`files.flush`) before it resets the machine.
+
+What the disk turned out to be decides the rest:
+
+| The disk | What RubyOS does |
+|----------|------------------|
+| none (the browser version, `RUBYOS_DISK=none`) | files in memory, the default files |
+| blank: the first 128 KB are zero | formats it, writes the default files (`motd`, `todo`, `hello.rb`), a toast says so |
+| a RubyFS volume | loads its files; the default files are not created again |
+| anything else, or a volume that fails a check | never writes to it; files in memory, a toast says so |
+| stops answering (an error or a 3 s timeout) | never touches it again; files in memory, a toast says so |
+
+`RubyOS.files.persistent?` tells which it is, `files.storage` says it in words (the Files app's
+status bar shows that), `files.unsaved?` whether changes are still waiting, and
+`files.disk_free_bytes` / `files.disk_bytes` give the room. To take over a disk that RubyOS refused,
+type `files.format_disk` at the `irb` prompt: it erases the disk and saves the files in memory to it.
+
+A file that does not fit (disk full, 128 files, a name over 48 bytes) stays in memory, with a
+toast; one that was left out for lack of room is tried again after the next removal.
+
+## The format (RubyFS, version 1)
+
+Blocks are 4096 bytes (8 sectors). Numbers are 32 bits, low byte first. A volume has at least 64
+blocks and at most 16,384 (64 MB); on a larger disk the rest is unused.
+
+| Blocks | Contents |
+|--------|----------|
+| 0 | the superblock |
+| 1–2 | the directory: 128 entries of 64 bytes |
+| 3 … `data start` − 1 | the block table: one number per block of the volume |
+| `data start` … | file contents |
+
+**Superblock**, the rest of the block is zero:
+
+| Offset | | Value |
+|--------|-|-------|
+| 0 | magic, 8 bytes | `RubyOSFS` |
+| 8 | version | 1 |
+| 12 | block size | 4096 |
+| 16 | blocks in the volume | |
+| 20 | first directory block | 1 |
+| 24 | directory blocks | 2 |
+| 28 | first table block | 3 |
+| 32 | table blocks | blocks in the volume × 4 / 4096, rounded up |
+| 36 | data start | 3 + table blocks |
+| 40 | checksum of bytes 0–39 | |
+
+**Directory entry:**
+
+| Offset | | |
+|--------|-|-|
+| 0 | name, 48 bytes | UTF-8, padded with zero bytes; a first byte of zero means the entry is free |
+| 48 | size in bytes | |
+| 52 | first block | 0 for an empty file |
+| 56 | checksum of the contents | |
+| 60 | unused | 0 |
+
+**Block table:** entry *n* belongs to block *n*: the number of the next block of the same file,
+`0xFFFFFFFF` for a file's last block, 0 for a free block. Entries of the blocks before the data
+start are unused. A file of *s* bytes is a chain of ⌈*s* / 4096⌉ blocks; the unused end of the
+last block is zero.
+
+**Checksums** are 32-bit FNV-1a: start with `0x811C9DC5`; for every byte, XOR it in, then multiply
+by `0x01000193` and keep the low 32 bits.
+
+### Order of writes
+
+A file is saved in this order: its contents, into free blocks; the table sectors with its chain;
+the directory sector with its entry (one sector, so one write); then the table sectors where the
+blocks of the version it replaces become free. A removal clears the entry first and frees the
+blocks after. If the power goes in between, the directory still names the old version or already
+names the new one, and each is complete.
+
+That makes the directory the truth about which blocks are in use. At mount, every block that no
+file's chain reaches is free, whatever its table entry says, so blocks left behind by a cut-off
+save come back.
+
+One exception: when the new version of a file only fits in the room its old version takes, the
+old one is removed first. A power cut during that save loses the file.
+
+### Checks at mount
+
+The volume is used only if all of this holds; otherwise the disk is left as it is:
+
+- the superblock's checksum is right, the version is 1, and every other field is what the format
+  gives for a volume of that many blocks, which fit on the disk;
+- no two entries have the same name;
+- every file's chain has exactly the blocks its size needs, each inside the data area and in no
+  other chain, and ends with `0xFFFFFFFF`.
+
+A file whose contents do not match its checksum is not loaded (a toast counts them); its entry and
+blocks stay as they are until a file of that name is saved or deleted.
+
+## Limits
+
+- All files are read into memory at boot; the disk is a place to keep them, not a way to have
+  more files than memory.
+- One disk, the master on the primary IDE channel. No partitions: the volume starts at sector 0.
+- No directories, dates or permissions. 128 files, names up to 48 bytes, 64 MB.
+- Transfers are polled PIO, a 16-bit word at a time, a 4 KB block per scheduler round when writing
+  behind. Measured in QEMU with an emulated CPU on a busy host: mounting and loading 5 files
+  (40 KB) took 140 ms at boot, checking and formatting a blank 16 MB disk 170 ms. Loading happens before the
+  desktop is drawn, so many megabytes of files make the boot longer.
+- A change is on the disk a moment later, not at once: `reboot` and Restart wait for it, closing
+  the QEMU window in that moment loses the change (never the older version of the file).
+- Ending the `disk` task in the System Monitor stops writing behind until the next reboot command
+  (which still flushes).
+
+## Tests
+
+`ruby test/rubyfs_test.rb` runs `RubyFS` and `FileStore` on the host against a disk in an Array:
+a blank disk, reboots, files larger than a block, a full disk, a full directory, renames, foreign
+and damaged disks, a disk that fails, and a save cut off before its directory entry.

@@ -72,7 +72,8 @@ About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C an
 | `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
-| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, in-memory files, interrupt controller and timer setup |
+| `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 
@@ -115,6 +116,11 @@ releases it) with sound. Without, it runs QEMU in Docker and serves the screen o
 ```sh
 qemu-system-x86_64 -m 512 -kernel build/rubyos.elf -vga std -audiodev sdl,id=snd -device AC97,audiodev=snd
 ```
+
+`run.sh` and `drive.sh` attach `build/disk.img`, a 16 MB disk that they create blank and RubyOS
+formats on first boot; your files stay on it. By hand, add `-drive file=build/disk.img,format=raw,if=ide`.
+`RUBYOS_DISK=none ./run.sh` boots without one. `tools/rubyfs.rb build/disk.img ls` lists the files
+from the host (also `cat`, `put`, `rm`).
 
 QEMU emulates the CPU unless you add `-accel kvm` on Linux, which is much faster. Emulated, the
 desktop takes from half a minute to a minute to appear.
@@ -159,9 +165,13 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 - Ruby libraries that need C, such as `set`, `json` and `date`, do not load at the prompt, because
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
-- Files live in memory and are lost on reboot. There is no disk or network driver.
 - Windows are drawn whole while they are dragged or resized: under CPU emulation that is some
   tens of milliseconds a step for a large window. A full-screen redraw takes about 0.1 s.
+- Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them
+  are held in memory too. No directories, at most 128 files and 64 MB. A change reaches the disk
+  a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
+  Without a disk, as in the browser, files are lost on reboot. More in [docs/DISK.md](docs/DISK.md).
+- There is no network driver.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

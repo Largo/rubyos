@@ -42,7 +42,7 @@ class Terminal < App
     @scroll = 0
     @blink = 0
     @open = false
-    puts_line(RubyOS.files.read('motd'), Theme::DIM)
+    puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd') # it can be deleted for good now
     puts_line('Type help, or irb for a live Ruby prompt.', Theme::DIM)
   end
 
@@ -189,7 +189,7 @@ class Terminal < App
     when 'lspci' then PCI.scan.each { |device| puts_line(device) }
     when 'date' then puts_line(Clock.now)
     when 'clear' then clear
-    when 'reboot' then HW.hw_outb(0x64, 0xFE)
+    when 'reboot' then RubyOS.reboot
     else return false
     end
     true
