@@ -10,7 +10,6 @@ require_relative 'lib/app'
 require_relative 'lib/wallpaper'
 require_relative 'lib/wm'
 require_relative 'apps/registry'
-require_relative 'apps/music'
 
 module RubyOS
   W = 1280
