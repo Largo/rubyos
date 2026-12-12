@@ -6,6 +6,9 @@ require_relative 'lib/hw'
 require_relative 'lib/gfx'
 require_relative 'lib/input'
 require_relative 'lib/sched'
+require_relative 'lib/ata'
+require_relative 'lib/rubyfs'
+require_relative 'lib/files'
 require_relative 'lib/app'
 require_relative 'lib/wallpaper'
 require_relative 'lib/host_link'
@@ -52,6 +55,12 @@ module RubyOS
     app
   end
 
+  # saves what the disk does not have yet, then has the keyboard controller reset the CPU
+  def self.reboot
+    @files.flush
+    HW.hw_outb(0x64, 0xFE)
+  end
+
   # Fluxpinel starts first and then calls this: the kernel's entry
   def self.main(_args)
     # the interrupt controllers: vectors 32+, timer, keyboard, cascade; the mouse later
@@ -69,12 +78,13 @@ module RubyOS
     Display.mode(W, H)
     @host_link = HostLink.new(lfb, W, H)
     @sched = Scheduler.new
-    @files = FileStore.new
+    @files = FileStore.new(RubyFS.new(AtaDisk.new))
     t = HW.hw_ticks
     @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     @sched.spawn('desktop') { desktop_task }
+    @sched.spawn('disk') { @files.write_behind }
     @sched.run
   end
 

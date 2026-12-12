@@ -182,7 +182,7 @@ class Terminal < App
     when 'lspci' then PCI.scan.each { |device| puts_line(device) }
     when 'date' then puts_line(Clock.now)
     when 'clear' then clear
-    when 'reboot' then HW.hw_outb(0x64, 0xFE)
+    when 'reboot' then RubyOS.reboot
     else return false
     end
     true

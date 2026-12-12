@@ -462,7 +462,7 @@ class WM
     if i < RubyOS.app_names.size
       RubyOS.launch(RubyOS.app_names[i])
     else
-      HW.hw_outb(0x64, 0xFE) # restart: the keyboard controller resets the CPU
+      RubyOS.reboot
     end
   end
 
