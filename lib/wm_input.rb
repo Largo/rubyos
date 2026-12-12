@@ -31,6 +31,13 @@ class WM
   end
 
   # ---- keyboard ----
+  # Ctrl+C, pressed while a program runs and no frame reads the keyboard
+  # (Scheduler#stop_requested?)
+  def interrupt_key?
+    @host_link&.poll(@keyboard, @mouse)
+    @keyboard.interrupt_pressed?
+  end
+
   def handle_keys
     @host_link&.poll(@keyboard, @mouse)
     @keyboard.poll.each { |event| key(event) }

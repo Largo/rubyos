@@ -129,7 +129,7 @@ class Code < App
 
   def request_run
     @run_requested = true
-    @status = 'Running…'
+    @status = 'Running…  Ctrl+C stops it'
     changed
   end
 
@@ -147,25 +147,29 @@ class Code < App
     @output.clear
     @output.columns = [(width - (2 * MARGIN)) / @char_w, 20].max
     @error_line = -1
-    failed = false
+    outcome = 'Ran'
     previous_sink = RubyOS.stdout_sink
     RubyOS.stdout_sink = self
     started = Port.ticks
     begin
-      result = Fluxpinel.eval(@buffer.text)
+      result = Fluxpinel.run(@buffer.text)
       RubyOS.wm.drain_stdout
       @output.add("=> #{result.inspect}", Theme::GREEN)
+    rescue Interrupt => e # Ctrl+C: what the program printed so far stays
+      RubyOS.wm.drain_stdout
+      @output.add("Interrupt: #{e.message}", Theme::YELLOW)
+      outcome = 'Stopped'
     # Not Exception itself, but everything user code can raise: a SyntaxError is a
     # ScriptError, deep recursion a SystemStackError, `exit` a SystemExit. Any of
     # them left uncaught would end the kernel.
     rescue StandardError, ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
       RubyOS.wm.drain_stdout
       show_error(e.class.to_s, e.message)
-      failed = true
+      outcome = 'Failed'
     ensure
       RubyOS.stdout_sink = previous_sink
     end
-    @status = "#{failed ? 'Failed' : 'Ran'} #{@file_name} in #{(Port.ticks - started) * 10} ms"
+    @status = "#{outcome} #{@file_name} #{outcome == 'Stopped' ? 'after' : 'in'} #{(Port.ticks - started) * 10} ms"
     changed
   end
 

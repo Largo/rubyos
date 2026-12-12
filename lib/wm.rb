@@ -115,6 +115,9 @@ class WM
   end
 
   # a message in the corner for three seconds
+  # a message drawn at once, for when no frame will come for a while
+  def announce(text) = Banner.show(self, @back, @lfb, text)
+
   def notify(text)
     @toasts << text
     @toast_until << (HW.hw_ticks + 300)

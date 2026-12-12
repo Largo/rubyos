@@ -146,11 +146,11 @@ class Terminal < App
   end
 
   def feed_irb(line)
-    reply = Fluxpinel.feed(@session, line)
+    reply = Fluxpinel.run_line(@session, line)
     RubyOS.wm.drain_stdout
     if reply
       at = reply.rindex("\n")
-      puts_line(reply[0, at], reply.include?('Error') ? Theme::YELLOW : Theme::GREEN) if at && at > 0
+      puts_line(reply_text(reply[0, at]), reply_color(reply)) if at && at > 0
       @prompt = "#{at ? reply[at + 1, reply.size] : reply} "
       @prompt = @prompt.sub('  ', ' ')
     else
@@ -158,6 +158,13 @@ class Terminal < App
       @session = nil
       @prompt = 'ruby> '
     end
+  end
+
+  # an error reads "message (Class)"; Ctrl+C reads as in irb
+  def reply_text(text) = Fluxpinel.stopped?(text) ? "^C  Interrupt: #{Fluxpinel::STOPPED}" : text
+
+  def reply_color(reply)
+    reply.include?('Error') || Fluxpinel.stopped?(reply) ? Theme::YELLOW : Theme::GREEN
   end
 
   def run(line)
