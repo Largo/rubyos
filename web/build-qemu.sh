@@ -10,6 +10,9 @@ SRC=$(mktemp -d)
 git -C "$SRC" init -q
 git -C "$SRC" fetch -q --depth 1 https://github.com/ktock/qemu-wasm "$REV"
 git -C "$SRC" checkout -q FETCH_HEAD
+# zlib.net keeps only the newest zlib; take the pinned one from zlib's GitHub releases
+sed -i 's|https://zlib.net/zlib-$ZLIB_VERSION.tar.xz|https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.xz|' "$SRC/Dockerfile"
+grep -q 'madler/zlib/releases' "$SRC/Dockerfile"
 docker build -t rubyos-qemu-wasm-build - < "$SRC/Dockerfile"
 # the flags of QEMU Wasm's own x86_64 demo, without its network and file sharing
 FLAGS="-O3 -g -Wno-error=unused-command-line-argument -matomics -mbulk-memory -DNDEBUG -DG_DISABLE_ASSERT -D_GNU_SOURCE \
