@@ -27,6 +27,8 @@ fi
 # os.rb as a library with one entry, then the same steps as Fluxpinel's `make host`
 "$SP/spinel" os.rb -c -o "$B/kernel_rb.c" --force --int-overflow raise \
   --ext-init fx_kernel_init --ext-entry RubyOS.main --ext-class all
+tools/xray_passes.sh "$SP" "$B" > "$B/xray.log" 2>&1 & # what Spinel inferred, for the X-ray app (docs/XRAY.md)
+XRAY_PASSES=$!
 sed '/^#include "spinel_rt.h"/q' "$B/kernel_rb.c" | grep '^#define' > "$B/kernel_defines.h" || true
 ruby "$FX/tools/entry_gen.rb" RubyOS.main "$B/kernel_rb.h" > "$B/entries.c"
 ruby "$FX/tools/ivar_gen.rb" "$B/kernel_rb.c" > "$B/ivars.c"
@@ -43,7 +45,12 @@ eval $CC $OPT -std=gnu11 -DSP_ONE_STRING -DSP_INT_OVERFLOW_MODE_RAISE -DFX_FFI=0
 
 $CC -O2 -fno-pie -fno-stack-protector -fcf-protection=none -mgeneral-regs-only -fno-tree-loop-distribute-patterns -c kernel.c -o "$B/kernel.o"
 $CC -c boot.S -o "$B/boot.o"
+# X-ray's data: the signatures, the C and the size of each function, as one more object
+wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
+nm -S "$B/ruby.o" > "$B/xray_sizes.txt"
+ruby tools/xray.rb x86-64 "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
+$CC -O2 -fno-pie -c "$B/xray_data.c" -o "$B/xray.o"
 $CC -static -no-pie -Wl,-T,kernel.ld -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
-  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
+  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/xray.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
 objcopy -O elf32-i386 "$B/rubyos64.elf" "$B/rubyos.elf" # QEMU's -kernel wants a 32-bit container
 ls -l "$B/rubyos.elf"

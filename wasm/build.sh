@@ -17,6 +17,8 @@ mkdir -p "$B/site"
 # os.rb as a library with one entry, then the same steps as Fluxpinel's `make host`
 "$SP/spinel" os.rb -c -o "$B/kernel_rb.c" --force --int-overflow raise \
   --ext-init fx_kernel_init --ext-entry RubyOS.main --ext-class all
+tools/xray_passes.sh "$SP" "$B" > "$B/xray.log" 2>&1 & # what Spinel inferred, for the X-ray app (docs/XRAY.md)
+XRAY_PASSES=$!
 sed '/^#include "spinel_rt.h"/q' "$B/kernel_rb.c" | grep '^#define' > "$B/kernel_defines.h" || true
 ruby "$FX/tools/entry_gen.rb" RubyOS.main "$B/kernel_rb.h" > "$B/entries.c"
 ruby "$FX/tools/ivar_gen.rb" "$B/kernel_rb.c" > "$B/ivars.c"
@@ -37,8 +39,13 @@ $EMCC $OPT -c wasm/sound.c -o "$B/sound.o"
 $EMCC $OPT -c wasm/disk.c -o "$B/disk.o"
 $EMCC $OPT -c wasm/net.c -o "$B/net.o"
 $EMCC $OPT -c wasm/fiber_jspi.c -o "$B/fiber_jspi.o"
+# X-ray's data: the signatures, the C and the size of each function (none without emnm), as one more object
+wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
+"${EMNM:-emnm}" -S "$B/ruby.o" > "$B/xray_sizes.txt" 2>/dev/null || : > "$B/xray_sizes.txt"
+ruby tools/xray.rb WebAssembly "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
+$EMCC $OPT -c "$B/xray_data.c" -o "$B/xray.o"
 # JSPI: a Fiber is a stack the engine suspends (wasm/fiber_jspi.c). The module runs in a worker.
-$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$B/fiber_jspi.o" "$B/rt.a" -lm \
+$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$B/fiber_jspi.o" "$B/xray.o" "$B/rt.a" -lm \
   -sJSPI -sJSPI_EXPORTS=rubyos_context_enter,rubyos_guarded_enter \
   -sEXPORTED_FUNCTIONS=_main,_rubyos_context_enter,_rubyos_guarded_enter \
   '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stackSave,$stackRestore' -sEXPORTED_RUNTIME_METHODS=ENV \
