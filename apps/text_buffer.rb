@@ -8,6 +8,8 @@ class TextBuffer
   OPENERS = %w[def class module if unless while until case begin for else elsif when rescue ensure].freeze
   # a line that is only one of these closes a block: it moves back one level
   CLOSERS = %w[end else elsif when rescue ensure }].freeze
+  # def name(args) = body: a whole method on one line
+  ENDLESS_DEF = /\A\s*def\s+[\w.]+[?!]?(\([^)]*\))?\s+=\s/
 
   attr_reader :lines, :cursor_line, :cursor_column, :anchor_line, :anchor_column, :version
 
@@ -328,7 +330,7 @@ class TextBuffer
 
   def opens_block?(text)
     words = text.strip.split
-    return false if words.empty?
+    return false if words.empty? || words[-1] == 'end' || text.match?(ENDLESS_DEF)
     return true if OPENERS.include?(words[0])
 
     words[-1] == 'do' || words[-1] == '{' || text.match?(/\bdo\s*\|[^|]*\|\s*\z/) || text.match?(/\{\s*\|[^|]*\|\s*\z/)
