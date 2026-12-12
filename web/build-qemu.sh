@@ -33,5 +33,8 @@ for f in bios-256k.bin vgabios-stdvga.bin kvmvapic.bin linuxboot_dma.bin multibo
   cp "$SRC/pc-bios/$f" "$OUT/rom/"
 done
 echo "$REV" > "$OUT/REVISION"
-rm -rf "$SRC"
+# the build ran as root in the container: clean up there, and hand the output to us
+docker run --rm -v "$SRC:/qemu" -v "$OUT:/out" rubyos-qemu-wasm-build \
+  sh -c "rm -rf /qemu/* /qemu/.[!.]* && chown -R $(id -u):$(id -g) /out"
+rmdir "$SRC"
 ls -l "$OUT"
