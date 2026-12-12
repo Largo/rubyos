@@ -26,7 +26,7 @@ function boot() {
     return;
   }
   showStatus('Downloading the RubyOS kernel (about 13 MB of WebAssembly)…');
-  const worker = new Worker('kernel-worker.js');
+  const worker = new Worker(`kernel-worker.js${location.search}`);
   worker.onmessage = ({ data }) => {
     if (data.log !== undefined) {
       log.textContent += `${data.log}\n`;

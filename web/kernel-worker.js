@@ -4,15 +4,23 @@
 // shared memory alone.
 importScripts('rubyos.js');
 
+const stopped = (error) => postMessage({ error: String(error) });
+self.onunhandledrejection = (event) => stopped(event.reason);
+const stdoutBytes = []; // what Ruby's puts wrote, until the window manager takes it (hw_stdout)
+const fiberStack = new URLSearchParams(location.search).get('fiber-stack') || '128k';
+
 createRubyOS({
-  stdoutBytes: [], // what Ruby's puts wrote, until the window manager takes it (hw_stdout)
-  stdout(byte) { if (byte !== null) this.stdoutBytes.push(byte & 0xFF); },
+  stdoutBytes,
+  stdout: (byte) => { if (byte !== null) stdoutBytes.push(byte & 0xFF); },
   printErr: (text) => postMessage({ log: text }),
   kernelLog: (line) => postMessage({ log: line }),
   reboot: () => postMessage({ reboot: true }),
   screenReady: (memory, screen, wake) => postMessage({ memory, screen, wake }),
   preRun: [(module) => {
+    module.ENV.SPINEL_FIBER_STACK = fiberStack;
     // a Fiber's first run: on a stack of its own that JSPI can suspend (wasm/fiber_jspi.c)
-    module.enterContext = (entry) => module._rubyos_context_enter(BigInt(entry));
+    module.enterContext = (entry) => module._rubyos_context_enter(BigInt(entry)).catch(stopped);
+    // a call into the interpreter: on a stack whose overflow the caller survives
+    module.enterGuarded = (body, parameters) => module._rubyos_guarded_enter(BigInt(body), BigInt(parameters));
   }],
-}).catch((error) => postMessage({ error: String(error) }));
+}).catch(stopped);

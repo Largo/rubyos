@@ -28,16 +28,17 @@ eval $EMCC $OPT -std=gnu11 -DSP_ONE_STRING -DSP_INT_OVERFLOW_MODE_RAISE -DFX_FFI
   "$(ruby "$FX/tools/engine_flags.rb" "$SP")" \
   -DFX_KERNEL=fx_kernel_init "'-DFX_KERNEL_MAIN=\"RubyOS.main\"'" \
   -I"$B" -I"$FX/src" -I"$FX/build" $INC -I"$SP/vendor/prism/include" \
-  -include "$FX/src/kernel_prelude.h" -include "$B/kernel_rb.c" -include "$B/entries.c" -include "$B/ivars.c" \
+  -include "$FX/src/kernel_prelude.h" -include wasm/stack_guard_names.h -include "$B/kernel_rb.c" \
+  -include wasm/stack_guard.c -include "$B/entries.c" -include "$B/ivars.c" \
   "$(cat "$FX/build/off.flags")" -c "$FX/src/main.c" -o "$B/ruby.o"
 
 $EMCC $OPT -c wasm/web.c -o "$B/web.o"
 $EMCC $OPT -c wasm/fiber_jspi.c -o "$B/fiber_jspi.o"
 # JSPI: a Fiber is a stack the engine suspends (wasm/fiber_jspi.c). The module runs in a worker.
 $EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/fiber_jspi.o" "$B/rt.a" -lm \
-  -sJSPI -sJSPI_EXPORTS=rubyos_context_enter \
-  -sEXPORTED_FUNCTIONS=_main,_rubyos_context_enter \
-  '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stackSave,$stackRestore' \
+  -sJSPI -sJSPI_EXPORTS=rubyos_context_enter,rubyos_guarded_enter \
+  -sEXPORTED_FUNCTIONS=_main,_rubyos_context_enter,_rubyos_guarded_enter \
+  '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stackSave,$stackRestore' -sEXPORTED_RUNTIME_METHODS=ENV \
   -sENVIRONMENT=worker -sMODULARIZE -sEXPORT_NAME=createRubyOS \
   -sSTACK_SIZE=8MB -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB \
   -o "$B/site/rubyos.js"

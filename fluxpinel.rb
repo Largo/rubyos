@@ -23,6 +23,10 @@ module Fluxpinel
   def self.run_line(session, line)
     RubyOS.sched.enter_interpreter
     Fluxpinel.feed(session, line)
+  # The interpreter answers its own errors. This one it could not: in the
+  # browser the stack that overflowed was the one it ran on (wasm/fiber_jspi.c).
+  rescue SystemStackError => e
+    "#{e.message} (SystemStackError)\n"
   ensure
     RubyOS.sched.leave_interpreter
   end
