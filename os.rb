@@ -115,6 +115,7 @@ module RubyOS
     frames = 0
     loop do
       @wm.frame
+      ShareLink.arrive if ShareLink.pending? # the page told its address (apps/share_link.rb)
       frames += 1
       if frames == 1
         Serial.log 'RubyOS: first frame'

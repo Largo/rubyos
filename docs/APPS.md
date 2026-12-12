@@ -158,6 +158,10 @@ dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
 ## Shared pieces (`lib/ui.rb`, `lib/clipboard.rb`)
 
 - `Clipboard.text`, `Clipboard.text=`, `Clipboard.empty?`: one text for the whole system.
+- `ShareLink` (`apps/share_link.rb`): `ShareLink.in_browser?`, `ShareLink.link(name, text)` → the page
+  address that opens the text in Code, `ShareLink.copy(name, text)` → copies it and answers what to tell
+  the user. `Base64Url.encode`, `decode`, `valid?` (`lib/base64url.rb`). The link opens an app with
+  `?app=Name`; a program from a link is shown, never run or saved (README, "Share links").
 - `UI.text_fit(canvas, x, y, text, room, color, font)` draws text cut with an
   ellipsis to `room` pixels; `UI.ellipsis` only cuts.
 - `UI.wrap(text, columns)` → lines broken at spaces.
