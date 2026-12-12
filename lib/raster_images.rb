@@ -24,22 +24,15 @@ class Raster
     end
   end
 
-  SLICE_FROM = 24 # runs at least this long are copied as a slice
-
-  # count pixels of source_pixels from index source, copied to ours from dest.
-  # Spinel compiles the slice assignment to two memory copies, which beats a
-  # loop over the pixels except for a short run.
+  # count pixels of source_pixels from index source, copied to ours from dest
   # @rbs (Array[Integer], Integer, Integer, Integer) -> void
   def copy_from(source_pixels, source, dest, count)
-    if count >= SLICE_FROM
-      @px[dest, count] = source_pixels[source, count]
-      return
-    end
     pixels = @px
-    i = 0
-    while i < count
-      pixels[dest + i] = source_pixels[source + i]
-      i += 1
+    stop = dest + count
+    while dest < stop
+      pixels[dest] = source_pixels[source]
+      dest += 1
+      source += 1
     end
   end
 
@@ -66,6 +59,22 @@ class Raster
     blit(src, dx, dy + top_rows, 0, top_rows, src.w, src.h - top_rows - bottom_rows, 255, false)
     round_band(src, dx, dy, 0, radius, false) if top_rows > 0
     round_band(src, dx, dy, src.h - radius, radius, true) if bottom_rows > 0
+  end
+
+  # The rectangle (x, y, w, h) of src, an image the size of this one, copied
+  # to the same place with all four corners cut round.
+  # @rbs (Raster, Integer, Integer, Integer, Integer, Integer) -> void
+  def copy_round(src, x, y, w, h, radius)
+    radius = [radius, w / 2, h / 2].min
+    right = x + w - radius
+    bottom = y + h - radius
+    blit(src, x, y + radius, x, y + radius, w, h - (2 * radius), 255, false)
+    blit(src, x + radius, y, x + radius, y, w - (2 * radius), radius, 255, false)
+    blit(src, x + radius, bottom, x + radius, bottom, w - (2 * radius), radius, 255, false)
+    corner_from(src, 0, 0, x, y, radius, false, false)
+    corner_from(src, 0, 0, right, y, radius, true, false)
+    corner_from(src, 0, 0, x, bottom, radius, false, true)
+    corner_from(src, 0, 0, right, bottom, radius, true, true)
   end
 
   # the rows of src from first_row, radius of them, with both ends cut round
@@ -149,7 +158,12 @@ class Raster
   # blurs count pixels from start, stride apart, one color channel at a time
   # @rbs (Integer, Integer, Integer, Integer, Array[Integer]) -> void
   def blur_run(start, count, stride, radius, scratch)
-    count.times { |k| scratch[k] = @px[start + (k * stride)] }
+    pixels = @px
+    k = 0
+    while k < count
+      scratch[k] = pixels[start + (k * stride)]
+      k += 1
+    end
     blur_channel(start, count, stride, radius, scratch, 0)
     blur_channel(start, count, stride, radius, scratch, 8)
     blur_channel(start, count, stride, radius, scratch, 16)
@@ -166,10 +180,11 @@ class Raster
       taken += 1
       k += 1
     end
+    pixels = @px
     k = 0
     while k < count
       i = start + (k * stride)
-      @px[i] = (@px[i] & ~(255 << shift)) | ((sum / taken) << shift)
+      pixels[i] = (pixels[i] & ~(255 << shift)) | ((sum / taken) << shift)
       if k - radius >= 0
         sum -= (scratch[k - radius] >> shift) & 255
         taken -= 1

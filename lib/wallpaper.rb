@@ -16,61 +16,84 @@ module Wallpaper
     pixels = small.px
     bell = Bell.new
     width.times do |x|
-      column = SkyColumn.new(x.to_f / width, bell)
-      height.times { |y| pixels[(y * width) + x] = column.color(y.to_f / height) }
+      column = SkyColumn.new(x.to_f / width, height, bell)
+      height.times { |y| pixels[(y * width) + x] = column.color(y) }
     end
     small
   end
 
-  # exp(-distance squared) from a table: the sky needs it three times a
-  # pixel, and a call to exp costs far more than a lookup
+  # The bell curve exp(-distance squared) as a table of Integers from 0 to
+  # ONE. The sky needs it three times a pixel, and Float math is the slowest
+  # thing there is where the CPU is emulated.
   class Bell
+    ONE = 4096
     STEPS = 256 # table entries per 1.0 of distance
-    REACH = 4   # beyond this distance the value is 0
+    REACH = 4   # from this distance on the value is 0
 
     def initialize
-      @values = Array.new(STEPS * REACH, 0.0)
+      @values = Array.new(STEPS * REACH, 0)
       (STEPS * REACH).times do |index|
         distance = index.to_f / STEPS
-        @values[index] = Math.exp(-distance * distance)
+        @values[index] = (Math.exp(-distance * distance) * ONE).round
       end
     end
 
-    # @rbs (Float) -> Float
-    def at(distance)
-      index = (distance.abs * STEPS).to_i
-      index < STEPS * REACH ? @values[index] : 0.0
+    # the value at the distance index / STEPS
+    # @rbs (Integer) -> Integer
+    def at(index) = index < STEPS * REACH ? @values[index] : 0
+  end
+
+  # A band of light in one column of the sky: brightest in the row center,
+  # fading over about thickness rows above and below it.
+  class Curtain
+    # center and thickness in rows, gain from 0.0 to 1.0: Floats, used once
+    def initialize(bell, center, thickness, gain)
+      @bell = bell
+      @center = (center * 256).to_i                 # in 1/256 rows
+      @step = (Bell::STEPS * 256 / thickness).to_i  # table entries per row, times 256
+      @gain = (gain * Bell::ONE).to_i
+    end
+
+    # the brightness in row y, from 0 to Bell::ONE
+    # @rbs (Integer) -> Integer
+    def at(y)
+      index = (((y * 256) - @center).abs * @step) >> 16
+      (@bell.at(index) * @gain) >> 12
     end
   end
 
   # One column of the sky. Where the two aurora curtains hang and how bright
   # they are depends only on how far across the screen the column is, so the
-  # sines are taken once per column and not once per pixel.
+  # sines are taken once per column; the pixels are Integer math.
   class SkyColumn
-    # the ruby's glow is exp(-(18 dx² + 30 dy²)) around (0.76, 0.52): the square roots of 18 and 30
-    GLOW_ACROSS = 4.2426
-    GLOW_DOWN = 5.4772
-
     # across runs from 0.0 to 1.0 over the screen
-    def initialize(across, bell)
-      @across = across
-      @bell = bell
-      @upper_center = 0.32 + (0.10 * Math.sin(across * 7.0)) + (0.05 * Math.sin((across * 17.0) + 1.3))
-      @upper_gain = 0.55 + (0.45 * Math.sin((across * 11.0) + 0.6))
-      @lower_center = 0.50 + (0.08 * Math.sin((across * 5.0) + 2.0))
-      @lower_gain = (0.5 + (0.5 * Math.sin((across * 9.0) + 2.4))) * 0.8
-      @glow_across = bell.at((across - 0.76) * GLOW_ACROSS)
+    def initialize(across, height, bell)
+      @height = height
+      upper_center = 0.32 + (0.10 * Math.sin(across * 7.0)) + (0.05 * Math.sin((across * 17.0) + 1.3))
+      upper_gain = 0.55 + (0.45 * Math.sin((across * 11.0) + 0.6))
+      @upper = Curtain.new(bell, upper_center * height, 0.09 * height, upper_gain)
+      lower_center = 0.50 + (0.08 * Math.sin((across * 5.0) + 2.0))
+      lower_gain = (0.5 + (0.5 * Math.sin((across * 9.0) + 2.4))) * 0.8
+      @lower = Curtain.new(bell, lower_center * height, 0.07 * height, lower_gain)
+      # the ruby's glow, exp(-(18 dx² + 30 dy²)) around (0.76, 0.52): a curtain too
+      @glow = Curtain.new(bell, 0.52 * height, height / Math.sqrt(30.0),
+                          Math.exp(-18.0 * (across - 0.76) * (across - 0.76)))
+      # how much red and green a curtain at full brightness adds here, in 1/16 of a color step
+      @upper_red = (20 * (1 - across) * 16).to_i
+      @lower_red = (200 * across * 16).to_i
+      @upper_green = (190 * (1 - (across * 0.6)) * 16).to_i
     end
 
-    # the color at down, which runs from 0.0 to 1.0 from the top
-    def color(down)
-      upper = @bell.at((down - @upper_center) / 0.09) * @upper_gain
-      lower = @bell.at((down - @lower_center) / 0.07) * @lower_gain
-      glow = @glow_across * @bell.at((down - 0.52) * GLOW_DOWN)
-      red = 8 + (30 * down) + (upper * 20 * (1 - @across)) + (lower * 200 * @across) + (glow * 120)
-      green = 10 + (8 * down) + (upper * 190 * (1 - (@across * 0.6))) + (lower * 40)
-      blue = 32 + (40 * down) + (upper * 150) + (lower * 120) + (glow * 40)
-      Gfx.rgb(red.to_i.clamp(0, 255), green.to_i.clamp(0, 255), blue.to_i.clamp(0, 255))
+    # the color of row y
+    # @rbs (Integer) -> Integer
+    def color(y)
+      upper = @upper.at(y)
+      lower = @lower.at(y)
+      glow = @glow.at(y)
+      red = 8 + (30 * y / @height) + (((upper * @upper_red) + (lower * @lower_red) + (glow * 120 * 16)) >> 16)
+      green = 10 + (8 * y / @height) + (((upper * @upper_green) + (lower * 40 * 16)) >> 16)
+      blue = 32 + (40 * y / @height) + (((upper * 150) + (lower * 120) + (glow * 40)) >> 12)
+      Gfx.rgb(red.clamp(0, 255), green.clamp(0, 255), blue.clamp(0, 255))
     end
   end
 

@@ -104,7 +104,7 @@ Colors are `0xAARRGGBB` Integers; alpha below 255 blends. `Gfx.rgb(r, g, b, a = 
 | `text_w(str, font)`, `font_h(font)`, `text_center(x, y, w, h, str, color, font)` | |
 | `button(x, y, w, h, label, hot: false, primary: false)` | standard button |
 | `clip(x, y, w, h)`, `noclip` | |
-| `draw(src, x, y)`, `draw_alpha(src, x, y)`, `blit(src, dx, dy, sx:, sy:, w:, h:, alpha:)`, `scale(src, x, y, w, h)` | other canvases |
+| `draw(src, x, y)`, `draw_alpha(src, x, y)`, `blit(src, dx, dy, sx:, sy:, w:, h:, alpha:, per_pixel:)`, `blit_round(src, dx, dy, radius, which)`, `scale(src, x, y, w, h)` | other canvases; `per_pixel: true` blends by each source pixel's alpha |
 
 Fonts: `Gfx::UI` (14 px), `BOLD`, `MONO` (14 px, fixed width), `SMALL` (12),
 `TITLE` (22), `HUGE` (56). Glyphs: ASCII, Latin-1 letters and

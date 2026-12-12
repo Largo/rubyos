@@ -193,6 +193,12 @@ class Canvas
     @raster.blit(src.raster, x.to_i, y.to_i, x.to_i, y.to_i, w.to_i, h.to_i, 255, false)
   end
 
+  # the same with the rectangle's corners cut round, anti-aliased
+  # @rbs (Canvas, untyped, untyped, untyped, untyped, untyped) -> void
+  def copy_area_round(src, x, y, w, h, radius)
+    @raster.copy_round(src.raster, x.to_i, y.to_i, w.to_i, h.to_i, radius.to_i)
+  end
+
   # all of src at (x, y), blended by the alpha of each source pixel
   # @rbs (Canvas, untyped, untyped) -> void
   def draw_alpha(src, x, y)

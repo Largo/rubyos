@@ -63,8 +63,12 @@ class WM
       draw_icons(back)
     end
     index = first_window
-    while index < @windows.size
+    top = @windows.size - 1
+    while index <= top
       win = @windows[index]
+      # the snap preview lies under the dragged window, which is the top one;
+      # when that window is the first to draw, it hides all of the rectangle
+      draw_snap_preview(back) if @snap != SNAP_NONE && index == top && (with_wallpaper || index > first_window)
       draw_window(back, win) if !win.minimized && rect.intersects?(win.bounds)
       index += 1
     end
@@ -73,7 +77,6 @@ class WM
   end
 
   def draw_overlays(back)
-    draw_snap_preview(back) if @snap != SNAP_NONE
     draw_taskbar(back) if @clip.bottom > bar_top
     draw_menu(back) if @menu_open
     draw_toasts(back) unless @toasts.empty?
@@ -191,11 +194,28 @@ class WM
 
   # an app's icon: a rounded square in its color with its glyph
   def self.draw_icon(c, x, y, size, color, glyph)
-    c.shadow(x, y + 2, size, size, size / 4, 8, 70)
-    c.rrect(x, y, size, size, size / 4, color)
-    c.grad(x + 2, y + 1, size - 4, size / 2, 0x30FFFFFF, 0x00FFFFFF)
+    radius = size / 4
+    c.shadow(x, y + 2, size, size, radius, 8, 70)
+    c.rrect(x, y, size, size, radius, color)
+    draw_icon_shine(c, x, y, size, radius)
     font = size >= 44 ? Gfx::TITLE : Gfx::BOLD
     c.text_center(x, y, size, size, glyph, 0xFFFFFFFF, font)
+  end
+
+  # a highlight that fades out over the upper half of the icon; its first
+  # rows are shorter, so that it stays inside the round corners
+  def self.draw_icon_shine(c, x, y, size, radius)
+    rows = size / 2
+    rows.times do |index|
+      row = index + 1
+      inset = 2
+      if row < radius
+        up = radius - row
+        inset += radius - Math.sqrt((radius * radius) - (up * up)).to_i
+      end
+      shine = Gfx.alpha(0xFFFFFF, 0x30 - (index * 0x30 / rows))
+      c.fill(x + inset, y + row, size - (2 * inset), 1, shine)
+    end
   end
 
   # ---- the taskbar ----
@@ -279,8 +299,8 @@ class WM
   # a rounded panel of tinted frosted glass with a shadow: menus, toasts, the switcher
   def draw_glass_panel(back, rect, radius, tint, shadow_alpha)
     back.shadow(rect.left, rect.top, rect.width, rect.height, radius, 24, shadow_alpha)
-    back.copy_area(@frost.glass(rect.left, rect.top, rect.width, rect.height),
-                   rect.left, rect.top, rect.width, rect.height)
+    back.copy_area_round(@frost.glass(rect.left, rect.top, rect.width, rect.height),
+                         rect.left, rect.top, rect.width, rect.height, radius)
     back.rrect(rect.left, rect.top, rect.width, rect.height, radius, tint)
     back.rrect_line(rect.left, rect.top, rect.width, rect.height, radius, 0x40FFFFFF)
   end
