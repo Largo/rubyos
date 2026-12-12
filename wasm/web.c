@@ -3,7 +3,7 @@
  * There the kernel boots the CPU, pages memory and answers the system calls
  * of the C library. Here the browser's engine does all of that, and this
  * file only has to be the machine the Ruby drivers talk to (lib/hw.rb): a
- * screen in memory, a clock, a sound card (sound.c), a hard disk (disk.c)
+ * screen in memory, a clock, a sound card (sound.c), a hard disk (disk.c), a network card (net.c)
  * and the few I/O ports they ask. Nothing is emulated instruction by
  * instruction: the Ruby is compiled to WebAssembly
  * and runs as such, in a worker (web/kernel-worker.js).
@@ -22,6 +22,7 @@
 #include <malloc.h>
 #include "sound.h"
 #include "disk.h"
+#include "net.h"
 #include <math.h>
 #include <emscripten/heap.h>
 
@@ -42,9 +43,9 @@ static int serial_length;
 EM_JS(void, host_log, (const char *line), { Module.kernelLog(UTF8ToString(Number(line))); });
 /* tells the page where the screen and the cell to wake the kernel by are */
 EM_JS(void, host_screen_ready, (void *screen_address, void *wake_cell, void *timer_cell, void *signal_cell, void *sound,
-                                void *disk), {
+                                void *disk, void *net), {
   Module.screenReady(wasmMemory, Number(screen_address), Number(wake_cell), Number(timer_cell), Number(signal_cell),
-                     Number(sound), Number(disk));
+                     Number(sound), Number(disk), Number(net));
 });
 EM_JS(void, host_reboot, (void), { Module.reboot(); });
 EM_JS(int, host_stdout_byte, (void), { return Module.stdoutBytes.length ? Module.stdoutBytes.shift() : -1; });
@@ -77,6 +78,7 @@ static int cmos_read(void) {
 static uint32_t pci_read(void) {
   int device = (pci_address >> 8) & 0xFF, offset = pci_address & 0xFC;
   if (device == SOUND_PCI_DEVICE) return sound_pci_read(offset);
+  if (device == NET_PCI_DEVICE) return net_pci_read(offset);
   if (device != VGA_DEVICE) return 0xFFFFFFFFu;
   if (offset == 0) return VGA_ID;
   if (offset == 8) return 0x03000000u; /* class: display, VGA */
@@ -122,6 +124,7 @@ void rubyos_host_signals(void) {
 void hw_outb(long port, long value) {
   if (sound_port(port)) sound_out(port, value);
   else if (disk_port(port)) disk_out(port, value);
+  else if (net_port(port)) net_out(port, value);
   else if (port == 0x3F8) serial_write(value);
   else if (port == 0x70) cmos_register = value & 0x7F;
   else if (port == 0x43 && value == 0xC2) pit_latch();
@@ -131,6 +134,7 @@ void hw_outb(long port, long value) {
 long hw_inb(long port) {
   if (sound_port(port)) return sound_in(port);
   if (disk_port(port)) return disk_in(port);
+  if (net_port(port)) return net_in(port);
   switch (port) {
   case 0x3FD: return 0x20;           /* serial: ready to send */
   case 0x71: return cmos_read();
@@ -144,20 +148,24 @@ long hw_inb(long port) {
 void hw_outw(long port, long value) {
   if (sound_port(port)) sound_out(port, value);
   else if (disk_port(port)) disk_out(port, value);
+  else if (net_port(port)) net_out(port, value);
 }
 
 long hw_inw(long port) {
   if (sound_port(port)) return sound_in(port);
+  if (net_port(port)) return net_in(port);
   return disk_port(port) ? disk_in(port) : 0xFFFF;
 }
 
 void hw_outl(long port, long value) {
   if (sound_port(port)) sound_out(port, value);
+  else if (net_port(port)) net_out(port, value);
   else if (port == 0xCF8) pci_address = value;
 }
 
 long hw_inl(long port) {
   if (sound_port(port)) return sound_in(port);
+  if (net_port(port)) return net_in(port);
   return port == 0xCFC ? pci_read() : 0xFFFFFFFFl;
 }
 
@@ -187,7 +195,7 @@ long hw_map(long physical, long length) {
   (void)physical;
   if (!screen) {
     screen = calloc(1, length);
-    host_screen_ready(screen, &wake, (void *)&timer_due, (void *)&sp_sig_pending_flag, sound_cells(), disk_cells());
+    host_screen_ready(screen, &wake, (void *)&timer_due, (void *)&sp_sig_pending_flag, sound_cells(), disk_cells(), net_cells());
   }
   return (long)screen;
 }

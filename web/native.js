@@ -5,6 +5,7 @@
 import { WIDTH, HEIGHT, connect, showStatus } from './desktop.js';
 import { connectSound, soundLevel } from './sound.js';
 import { connectDisk, eraseDisk, loadDisk, saveDisk } from './disk.js';
+import { connectNetwork } from './net.js';
 
 window.rubyosSoundLevel = soundLevel; // for tests
 
@@ -67,6 +68,7 @@ async function boot() {
       connectDisk(memory, data.disk, (error) => {
         log.textContent += `The browser does not store the disk (${error}): files are lost when the page closes.\n`;
       });
+      connectNetwork(memory, data.net, (line) => { log.textContent += `${line}\n`; });
       setInterval(raiseTimer, TIMER_MS);
     } else if (data.reboot) {
       // the kernel has written its files and flushed the disk: keep that before the page goes

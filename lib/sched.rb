@@ -80,8 +80,8 @@ class Scheduler
     @next_pid - 1
   end
 
-  # the desktop draws everything and the disk task saves the files: they stay
-  SYSTEM_TASKS = %w[desktop disk].freeze
+  # the desktop draws everything, the disk task saves the files, the net task runs the network: they stay
+  SYSTEM_TASKS = %w[desktop disk net].freeze
 
   def kill(pid) = @tasks.reject! { |t| t.pid == pid && !SYSTEM_TASKS.include?(t.name) }
 

@@ -12,7 +12,7 @@ fi
 if command -v qemu-system-x86_64 >/dev/null; then
   [ "$disk" = none ] || drive="-drive file=$disk,format=raw,if=ide"
   exec qemu-system-x86_64 -m 512 -kernel build/rubyos.elf -vga std $drive \
-    -audiodev "${RUBYOS_AUDIO:-sdl},id=snd" -device AC97,audiodev=snd -serial stdio
+    -audiodev "${RUBYOS_AUDIO:-sdl},id=snd" -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -serial stdio
 fi
 docker build -q -t rubyos-qemu - < Dockerfile >/dev/null
 echo "RubyOS: connect a VNC viewer to 127.0.0.1:5900"
@@ -23,4 +23,4 @@ if [ "$disk" != none ]; then
 fi
 exec docker run --rm -it -p 127.0.0.1:5900:5900 -v "$PWD/build:/os:ro" $mount rubyos-qemu \
   qemu-system-x86_64 -m 512 -kernel /os/rubyos.elf -vga std -vnc :0 $drive \
-  -audiodev none,id=snd -device AC97,audiodev=snd -serial stdio
+  -audiodev none,id=snd -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -serial stdio

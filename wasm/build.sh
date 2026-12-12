@@ -35,9 +35,10 @@ eval $EMCC $OPT -std=gnu11 -DSP_ONE_STRING -DSP_INT_OVERFLOW_MODE_RAISE -DFX_FFI
 $EMCC $OPT -c wasm/web.c -o "$B/web.o"
 $EMCC $OPT -c wasm/sound.c -o "$B/sound.o"
 $EMCC $OPT -c wasm/disk.c -o "$B/disk.o"
+$EMCC $OPT -c wasm/net.c -o "$B/net.o"
 $EMCC $OPT -c wasm/fiber_jspi.c -o "$B/fiber_jspi.o"
 # JSPI: a Fiber is a stack the engine suspends (wasm/fiber_jspi.c). The module runs in a worker.
-$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/fiber_jspi.o" "$B/rt.a" -lm \
+$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$B/fiber_jspi.o" "$B/rt.a" -lm \
   -sJSPI -sJSPI_EXPORTS=rubyos_context_enter,rubyos_guarded_enter \
   -sEXPORTED_FUNCTIONS=_main,_rubyos_context_enter,_rubyos_guarded_enter \
   '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stackSave,$stackRestore' -sEXPORTED_RUNTIME_METHODS=ENV \
@@ -45,5 +46,5 @@ $EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/fiber_jsp
   -sSTACK_SIZE=8MB -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB \
   -o "$B/site/rubyos.js"
 # enough of web/ to try it: python3 -m http.server will not do, the page needs the headers of web/serve.py
-cp web/index.html web/native.js web/desktop.js web/kernel-worker.js web/sound.js web/disk.js web/style.css web/coi-serviceworker.js "$B/site/"
+cp web/index.html web/native.js web/desktop.js web/kernel-worker.js web/sound.js web/disk.js web/net.js web/style.css web/coi-serviceworker.js "$B/site/"
 ls -l "$B/site"
