@@ -124,7 +124,7 @@ blocks stay as they are until a file of that name is saved or deleted.
 - No directories, dates or permissions. 128 files, names up to 48 bytes, 64 MB.
 - Transfers are polled PIO, a 16-bit word at a time, a 4 KB block per scheduler round when writing
   behind. Measured in QEMU with an emulated CPU on a busy host: mounting and loading 5 files
-  (40 KB) took 140 ms at boot, formatting a blank 16 MB disk 200 ms. Loading happens before the
+  (40 KB) took 140 ms at boot, checking and formatting a blank 16 MB disk 170 ms. Loading happens before the
   desktop is drawn, so many megabytes of files make the boot longer.
 - A change is on the disk a moment later, not at once: `reboot` and Restart wait for it, closing
   the QEMU window in that moment loses the change (never the older version of the file).
