@@ -70,6 +70,79 @@ module UI
   end
 end
 
+# A list that drops down from a button: rows of text, the one under the
+# pointer lit. The app opens it at a place, passes on the pointer and asks
+# which item was clicked.
+class DropList
+  ITEM_H = 30
+  PAD = 6
+
+  def initialize(empty_text)
+    @empty_text = empty_text
+    @items = []
+    @open = false
+    @hot = -1
+    @x = 0
+    @y = 0
+    @w = 220
+  end
+
+  def open? = @open
+
+  # shows the items below (x, y); only those that fit in room_h pixels
+  def open(items, x, y, w, room_h)
+    @items = items.first([(room_h - (2 * PAD)) / ITEM_H, 1].max)
+    @x = x
+    @y = y
+    @w = w
+    @hot = -1
+    @open = true
+  end
+
+  def close
+    @open = false
+  end
+
+  def rect = [@x, @y, @w, ([@items.size, 1].max * ITEM_H) + (2 * PAD)]
+
+  # true when the lit row changed
+  def hover?(x, y)
+    hot = index_at(x, y)
+    return false if hot == @hot
+
+    @hot = hot
+    true
+  end
+
+  # the item under the point, or '' when there is none
+  def item_at(x, y)
+    index = index_at(x, y)
+    index >= 0 ? @items[index] : ''
+  end
+
+  def draw(canvas, current)
+    x, y, w, h = rect
+    canvas.shadow(x, y, w, h, 10, 12, 90)
+    canvas.rrect(x, y, w, h, 10, 0xFF2C2F3C)
+    canvas.rrect_line(x, y, w, h, 10, Theme::BORDER)
+    canvas.text(x + 16, y + PAD + 7, @empty_text, Theme::DIM) if @items.empty?
+    @items.each_with_index do |item, index|
+      row_y = y + PAD + (index * ITEM_H)
+      canvas.rrect(x + PAD, row_y, w - (2 * PAD), ITEM_H, 6, Theme::SELECTION) if index == @hot
+      UI.text_fit(canvas, x + 16, row_y + 7, item, w - 32, item == current ? Theme::BLUE : Theme::TEXT)
+    end
+  end
+
+  private
+
+  def index_at(x, y)
+    return -1 if !@open || x < @x || x >= @x + @w || y < @y + PAD
+
+    index = (y - @y - PAD) / ITEM_H
+    index < @items.size ? index : -1
+  end
+end
+
 # A one-line text field: the text, a cursor, and "all selected" (the next
 # key typed replaces everything, as after F2 in Files). It edits and draws;
 # the app decides when it has the keyboard and what Enter and Esc do.

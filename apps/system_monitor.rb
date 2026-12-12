@@ -1,4 +1,5 @@
-# Monitor: memory, CPU, tasks and PCI devices of the running system.
+# System Monitor: memory, CPU, the tasks with their share of the CPU, the
+# PCI devices and the kernel's log.
 
 # Microseconds since boot. The timer interrupt only counts 10 ms ticks; the
 # PIT's own counter tells how far into the current tick we are.
@@ -39,6 +40,11 @@ class SystemMonitor < App
   CARD_LABELS = ['Memory', 'CPU busy', 'Uptime', 'Garbage collector'].freeze
   ROW_H = 24
   END_BUTTON_W = 96
+  SIDE_TABS = ['PCI devices', 'Kernel log'].freeze
+  DEVICES = 0
+  KERNEL_LOG = 1
+  SIDE_TAB_W = 104
+  LOG_LINE_H = 17
 
   def title = 'System Monitor'
   def icon_glyph = '▲'
@@ -51,6 +57,12 @@ class SystemMonitor < App
     @busy_history = []
     @devices = []
     @tasks = []
+    @busy_before = {} # pid → Task#busy_ticks at the last sample
+    @cpu_shares = {}  # pid → percent of the time since then
+    @sampled_at = Port.ticks
+    @side_tab = DEVICES
+    @hover_tab = -1
+    @log_back = 0 # lines scrolled back from the newest
     @selected_pid = 0
     @hover_row = -1
     @hover_end = false
@@ -124,7 +136,25 @@ class SystemMonitor < App
     @idle_micros = 0
     @window_started_at = now
     @tasks = RubyOS.sched.tasks.dup
+    measure_cpu_shares
     record(busy_percent, fps) unless first_sample?
+  end
+
+  # Each task's share of the time since the last sample, from the timer
+  # ticks the scheduler counted inside its steps. A tick is 10 ms: a task
+  # that always runs shorter than that shows less than it uses.
+  def measure_cpu_shares
+    now = Port.ticks
+    elapsed = [now - @sampled_at, 1].max
+    @sampled_at = now
+    busy_now = {}
+    @cpu_shares = {}
+    @tasks.each do |task|
+      busy_now[task.pid] = task.busy_ticks
+      @cpu_shares[task.pid] = ((task.busy_ticks - @busy_before.fetch(task.pid, task.busy_ticks)) * 100 / elapsed)
+                              .clamp(0, 100)
+    end
+    @busy_before = busy_now
   end
 
   # The first window began before the probe had run, so it holds no idle
@@ -165,6 +195,7 @@ class SystemMonitor < App
 
     draw_task_rows(canvas)
     draw_end_button(canvas)
+    draw_kernel_log(canvas, device_list_rect) if @side_tab == KERNEL_LOG
   end
 
   def paint_backdrop
@@ -176,7 +207,7 @@ class SystemMonitor < App
     return unless lists_visible?
 
     draw_task_panel(@backdrop, task_list_rect)
-    draw_devices(@backdrop, device_list_rect)
+    draw_side_panel(@backdrop, device_list_rect)
   end
 
   def memory_graph_rect = [MARGIN, graphs_top, half_width, graph_h]
@@ -211,7 +242,7 @@ class SystemMonitor < App
     used_mb = memory_used >> 20
     total_mb = memory_total >> 20
     figures = [
-      ["#{used_mb} MB", "of #{total_mb} MB"],
+      ["#{used_mb} MB", "of #{total_mb} MB, in mapped pages"],
       ["#{@busy_percent}%", "#{@fps} frames/s"],
       [uptime_text, 'since boot'],
       ["#{GC.count} runs", "#{HW.hw_stat(2)} page faults"]
@@ -315,7 +346,11 @@ class SystemMonitor < App
     canvas.text(x + 16, y + 40, 'PID', Theme::DIM, Gfx::SMALL)
     canvas.text(x + 64, y + 40, 'Name', Theme::DIM, Gfx::SMALL)
     canvas.text(x + w - 16 - canvas.text_w('Runs', Gfx::SMALL), y + 40, 'Runs', Theme::DIM, Gfx::SMALL)
+    canvas.text(cpu_column_right(x, w) - canvas.text_w('CPU', Gfx::SMALL), y + 40, 'CPU', Theme::DIM, Gfx::SMALL)
   end
+
+  # the right edge of the CPU column, left of the runs
+  def cpu_column_right(x, w) = x + w - 96
 
   def draw_task_rows(canvas)
     x, _y, w, _h = task_list_rect
@@ -334,10 +369,16 @@ class SystemMonitor < App
     end
     text_y = row_y + 4
     canvas.text(x + 16, text_y, task.pid.to_s, Theme::DIM, Gfx::MONO)
-    canvas.text(x + 64, text_y, task.name, Theme::TEXT, Gfx::UI)
+    share = "#{@cpu_shares.fetch(task.pid, 0)}%"
+    share_x = cpu_column_right(x, w) - canvas.text_w(share, Gfx::MONO)
+    UI.text_fit(canvas, x + 64, text_y, task_label(task), share_x - x - 76, Theme::TEXT)
+    canvas.text(share_x, text_y, share, Theme::TEXT, Gfx::MONO)
     runs = task.runs.to_s
     canvas.text(x + w - 16 - canvas.text_w(runs, Gfx::MONO), text_y, runs, Theme::DIM, Gfx::MONO)
   end
+
+  # the desktop task runs the window manager and every app's tick and draw
+  def task_label(task) = task.name == 'desktop' ? 'desktop (all windows)' : task.name
 
   def draw_end_button(canvas)
     x, y, w, h = end_button_rect
@@ -348,8 +389,8 @@ class SystemMonitor < App
       canvas.rrect_line(x, y, w, h, 7, Theme::BORDER)
       canvas.text_center(x, y, w, h, 'End task', Theme::FAINT, Gfx::UI)
     end
-    hint = can_end_selected? ? "pid #{@selected_pid}" : 'select a task'
-    canvas.text(MARGIN + 16, y + 9, hint, Theme::FAINT, Gfx::SMALL)
+    hint = can_end_selected? ? "pid #{@selected_pid}  •  Del ends it" : 'select a task (↑ ↓)'
+    UI.text_fit(canvas, MARGIN + 16, y + 9, hint, x - MARGIN - 28, Theme::FAINT, Gfx::SMALL)
   end
 
   # The graphs give up height in a short window, so the task list keeps its
@@ -381,29 +422,61 @@ class SystemMonitor < App
   # the rows above the End task button
   def task_row_fits?(row) = task_row_y(row) + ROW_H <= height - MARGIN - 48
 
-  def inside?(rect, x, y) = x >= rect[0] && y >= rect[1] && x < rect[0] + rect[2] && y < rect[1] + rect[3]
-
   def mouse(event)
     case event.kind
     when 'move' then hover(event.x, event.y)
     when 'down' then press(event.x, event.y)
+    when 'wheel' then scroll_log(-event.wheel * 3)
     end
   end
 
   def hover(x, y)
     row = task_row_at(x, y)
     over_end = over_end_button?(x, y)
-    return if row == @hover_row && over_end == @hover_end
+    tab = side_tab_at(x, y)
+    return if row == @hover_row && over_end == @hover_end && tab == @hover_tab
 
+    @backdrop_stale = true if tab != @hover_tab # the tabs are on the backdrop
     @hover_row = row
     @hover_end = over_end
+    @hover_tab = tab
     invalidate
   end
 
-  def over_end_button?(x, y) = lists_visible? && inside?(end_button_rect, x, y)
+  # Up and Down choose a task, Delete ends it, Tab turns to the other side panel
+  def key(event)
+    case event.name
+    when 'up' then select_task(-1)
+    when 'down' then select_task(1)
+    when 'delete' then end_selected_task
+    when 'tab' then show_side_tab(1 - @side_tab)
+    when 'pgup' then scroll_log(8)
+    when 'pgdn' then scroll_log(-8)
+    else return
+    end
+    invalidate
+  end
+
+  def select_task(direction)
+    return if @tasks.empty?
+
+    index = selected_task_index
+    index = index < 0 ? 0 : (index + direction).clamp(0, @tasks.size - 1)
+    @selected_pid = @tasks[index].pid
+  end
+
+  def selected_task_index
+    @tasks.each_with_index { |task, index| return index if task.pid == @selected_pid }
+    -1
+  end
+
+  def over_end_button?(x, y) = lists_visible? && UI.inside?(end_button_rect, x, y)
 
   def press(x, y)
-    if over_end_button?(x, y)
+    tab = side_tab_at(x, y)
+    if tab >= 0
+      show_side_tab(tab)
+    elsif over_end_button?(x, y)
       end_selected_task
     else
       row = task_row_at(x, y)
@@ -423,12 +496,65 @@ class SystemMonitor < App
     @selected_pid = 0
   end
 
-  # ---- PCI devices ----
+  # ---- the side panel: the PCI devices or the kernel's log ----
+
+  def side_tab_rect(index)
+    x, y, = device_list_rect
+    [x + 10 + (index * (SIDE_TAB_W + 4)), y + 8, SIDE_TAB_W, 26]
+  end
+
+  def side_tab_at(x, y)
+    return -1 unless lists_visible?
+
+    SIDE_TABS.each_index { |index| return index if UI.inside?(side_tab_rect(index), x, y) }
+    -1
+  end
+
+  def show_side_tab(index)
+    @side_tab = index
+    @log_back = 0
+    @backdrop_stale = true
+  end
+
+  def draw_side_panel(canvas, rect)
+    x, y, w, h = rect
+    canvas.rrect(x, y, w, h, 10, Theme::PANEL)
+    SIDE_TABS.each_with_index do |label, index|
+      left, top, tab_w, tab_h = side_tab_rect(index)
+      current = index == @side_tab
+      canvas.rrect(left, top, tab_w, tab_h, 7, current ? 0x26FFFFFF : 0x12FFFFFF) if current || index == @hover_tab
+      canvas.text_center(left, top, tab_w, tab_h, label, current ? Theme::TEXT : Theme::DIM, current ? Gfx::BOLD : Gfx::UI)
+    end
+    draw_devices(canvas, rect) if @side_tab == DEVICES
+  end
+
+  def log_rows = [(device_list_rect[3] - 52) / LOG_LINE_H, 1].max
+
+  def scroll_log(lines)
+    return unless @side_tab == KERNEL_LOG
+
+    @log_back = (@log_back + lines).clamp(0, [Serial.lines.size - log_rows, 0].max)
+    invalidate
+  end
+
+  # the newest lines of Serial.log that fit, each cut to the panel's width
+  def draw_kernel_log(canvas, rect)
+    x, y, w, = rect
+    lines = Serial.lines
+    return canvas.text(x + 16, y + 44, 'Nothing logged yet', Theme::FAINT, Gfx::SMALL) if lines.empty?
+
+    rows = log_rows
+    first = [lines.size - rows - @log_back, 0].max
+    rows.times do |row|
+      break if first + row >= lines.size
+
+      UI.text_fit(canvas, x + 16, y + 44 + (row * LOG_LINE_H), lines[first + row], w - 36, Theme::DIM, Gfx::SMALL)
+    end
+    UI.scrollbar(canvas, x, y + 40, w, rows * LOG_LINE_H, first, rows, lines.size)
+  end
 
   def draw_devices(canvas, rect)
     x, y, w, h = rect
-    canvas.rrect(x, y, w, h, 10, Theme::PANEL)
-    canvas.text(x + 16, y + 12, 'PCI devices', Theme::TEXT, Gfx::BOLD)
     canvas.clip(x, y, w - 8, h)
     @devices.each_with_index do |device, row|
       row_y = y + 40 + (row * ROW_H)

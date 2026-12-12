@@ -37,9 +37,18 @@ module Port
   def self.ticks = HW.hw_ticks
 end
 
-# COM1, for the kernel's log
+# COM1, for the kernel's log. The last lines are also kept in memory, for
+# System Monitor.
 module Serial
+  KEPT_LINES = 200
+  @lines = []
+
+  # the newest lines of the log, oldest first
+  def self.lines = @lines
+
   def self.log(text)
+    text.split("\n").each { |line| @lines << line }
+    @lines.shift while @lines.size > KEPT_LINES
     "#{text}\n".each_byte do |b|
       nil while HW.hw_inb(0x3FD) & 0x20 == 0
       HW.hw_outb(0x3F8, b)

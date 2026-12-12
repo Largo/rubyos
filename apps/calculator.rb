@@ -383,7 +383,7 @@ class Calculator < App
 
     @showing_result = false
     # 'Error' doesn't carry on; 1e+22 does, the parser reads it
-    @expression = keep_result && @result_text != 'Error' ? +@result_text : +''
+    @expression = keep_result && @result_text != 'Error' ? @result_text.dup : +''
   end
 
   def digit(label)
