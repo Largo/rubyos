@@ -93,9 +93,20 @@ repainting and the other windows stay usable. Only the scene's own code is timed
 chip's counter, about a microsecond fine. Handing the pixels to the window is left out on both sides.
 The ratio compares the interpreter's newest finished picture with the compiled picture of the same number.
 
-What it showed here (an 8-core PC that was also running other builds, so take the numbers as rough):
+What it showed here, on 2026-12-12, on an 8-core PC that was also running other builds. Each row is one
+round read off the window; a second run gave ratios up to a third higher or lower, so take them as rough:
 
-RACE_NUMBERS
+| Scene | Where | Compiled | Interpreted | Ratio |
+|-------|-------|----------|-------------|-------|
+| Mandelbrot | Browser (headless Chromium) | 1.59 ms | 358 ms | 224× |
+| Plasma | Browser | 0.445 ms | 56.1 ms | 126× |
+| Queens | Browser | 1.59 ms | 96.5 ms | 60× |
+| Mandelbrot | PC kernel in QEMU | 25.5 ms | 3.43 s | 134× |
+| Plasma | PC kernel in QEMU | 1.61 ms | 592 ms | 367× |
+| Queens | PC kernel in QEMU | 5.87 ms | 687 ms | 117× |
+
+QEMU emulated the processor here (no KVM), which makes everything slower and floating point most of
+all, so the PC rows say little about a real PC: Race has not been run on real hardware.
 
 The ratio depends on the scene and on the machine, which is the point of measuring it where it runs.
 1, 2 and 3 choose the scene, Space pauses, R restarts, ↑ and ↓ scroll the source.
