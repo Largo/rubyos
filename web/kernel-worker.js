@@ -39,8 +39,8 @@ self.onmessage = ({ data }) => createRubyOS({
   printErr: (text) => postMessage({ log: text }),
   kernelLog: (line) => postMessage({ log: line }),
   reboot: () => postMessage({ reboot: true }),
-  screenReady: (memory, screen, wake, timer, signal, sound, disk) => {
-    postMessage({ memory, screen, wake, timer, signal, sound, disk });
+  screenReady: (memory, screen, wake, timer, signal, sound, disk, net) => {
+    postMessage({ memory, screen, wake, timer, signal, sound, disk, net });
   },
   preRun: [(module) => {
     module.ENV.SPINEL_FIBER_STACK = fiberStack;

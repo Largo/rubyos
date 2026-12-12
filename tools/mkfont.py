@@ -8,7 +8,7 @@ FONTS = [  # the order is Gfx::UI, BOLD, MONO, SMALL, TITLE, HUGE
     ("DejaVuSans.ttf", 14), ("DejaVuSans-Bold.ttf", 14), ("DejaVuSansMono.ttf", 14),
     ("DejaVuSans.ttf", 12), ("DejaVuSans-Bold.ttf", 22), ("DejaVuSans.ttf", 56),
 ]
-EXTRA = "—–‘’“”•…▶◀■●○♪♫✓✕↑↓←→☰★☀°±×÷éèàäöüÄÖÜßç€£¥©⏸⏮⏭⏹⚙⌫▲▼◆█▌│─"
+EXTRA = "—–‘’“”•…▶◀■●○♪♫✓✕↑↓←→↖↗↘↙☰★☀°±×÷éèàäöüÄÖÜßç€£¥©⏸⏮⏭⏹⚙⌫▲▼◆█▌│─"
 cps = list(range(32, 127))
 probe = ImageFont.truetype(D + "DejaVuSans.ttf", 14)
 cps += [ord(c) for c in EXTRA if probe.getmask(c).getbbox()]

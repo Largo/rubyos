@@ -42,4 +42,4 @@ click() { echo "mouse_button 1"; sleep 0.15; echo "mouse_button 0"; sleep 0.15; 
       *) type_text "$c"; echo "sendkey ret 30"; sleep 2 ;;
     esac
   done
-  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 -kernel /os/build/rubyos.elf $drive -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1
+  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 -kernel /os/build/rubyos.elf $drive -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1

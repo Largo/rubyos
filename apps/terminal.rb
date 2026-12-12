@@ -8,6 +8,7 @@ class Terminal < App
     def kill(pid) = (RubyOS.sched.kill(pid); nil)
     def open_app(name) = (RubyOS.launch(name); nil)
     def notify(text) = (RubyOS.wm.notify(text); nil)
+    def fetch(url) = RubyOS.net.fetch(url)
 
     def spawn(name = "irb task", &block)
       RubyOS.sched.adopt(name, Fiber.new do
@@ -50,6 +51,12 @@ class Terminal < App
     'mem' => ['', 'memory in use, page faults, garbage collections'],
     'lspci' => ['', 'the PCI devices'],
     'date' => ['', 'the date and time of the hardware clock'],
+    'ifconfig' => ['', 'the network card and its addresses'],
+    'ping' => ['HOST', 'ask a host four times whether it is there (Ctrl+C stops)'],
+    'host' => ['NAME', 'look up the address of a name'],
+    'curl' => ['URL', 'fetch a web address over HTTP and print it'],
+    'weather' => ['PLACE', 'the weather there, from wttr.in'],
+    'ntp' => ['', 'ask a time server for the time'],
     'history' => ['', 'the commands typed so far'],
     'fib' => ['N', 'the Nth Fibonacci number, slowly (a benchmark)'],
     'churn' => ['', 'allocate 800 MB to exercise the garbage collector'],
@@ -59,7 +66,7 @@ class Terminal < App
   }.freeze
   COMMANDS = HELP.keys.freeze
   # what Tab completes at the irb prompt
-  IRB_WORDS = %w[files wm ps kill open_app notify spawn pause exit puts RubyOS Port Clock PCI Fiber].freeze
+  IRB_WORDS = %w[files wm ps kill open_app notify spawn pause fetch exit puts RubyOS Port Clock PCI Fiber].freeze
   FILE_COMMANDS = %w[run edit cat cp mv rm write].freeze
 
   CELL_H = 18
@@ -87,6 +94,10 @@ class Terminal < App
     @focused = false
     @full_redraw = true
     @open = false
+    @operation = nil # the network operation whose messages are printed as they come
+    @request = nil # the same, when it is an HTTP request whose answer is printed at the end
+    @weather = false # that request asks wttr.in
+    @printed_messages = 0
     puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd')
     puts_line('Type help, or irb for a live Ruby prompt. Tab completes, ↑ recalls.', Theme::DIM)
   end
@@ -211,7 +222,7 @@ class Terminal < App
     end
   end
 
-  def tick
+  def blink
     focused = RubyOS.wm.focused == window
     blink_on = ((Port.ticks - @blink_start) / BLINK_TICKS).even?
     return if focused == @focused && (blink_on == @blink_on || !focused)
@@ -219,6 +230,11 @@ class Terminal < App
     @focused = focused
     @blink_on = blink_on
     invalidate
+  end
+
+  def tick
+    follow_operation if following?
+    blink
   end
 
   # ---- the mouse and the keyboard ----
@@ -260,7 +276,7 @@ class Terminal < App
 
   def control_key(name)
     case name
-    when 'c' then cancel_line
+    when 'c' then following? ? stop_following : cancel_line
     when 'l' then clear
     when 'u' then @input.clear
     when 'v' then @input.insert(Clipboard.text.split("\n")[0].to_s)
@@ -351,7 +367,8 @@ class Terminal < App
     command, *args = line.split
     return if command.nil?
 
-    ran_system?(command, args) || ran_files?(command, args) || ran_demo?(command, args) ||
+    ran_system?(command, args) || ran_files?(command, args) || ran_network?(command, args) ||
+      ran_demo?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
     RubyOS.wm.drain_stdout

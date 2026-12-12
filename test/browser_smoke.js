@@ -1,7 +1,7 @@
 // Boots the WebAssembly port in a headless browser and uses it a little:
 //   node test/browser_smoke.js SITE   (SITE: what wasm/build.sh or web/assemble.sh made)
-// The desktop has to come up, the Ruby prompt has to answer, and a file has to
-// survive a reload. What happens inside is read from the kernel's log, which
+// The desktop has to come up, the network has to get its address from the
+// page, the Ruby prompt has to answer, and a file has to survive a reload. What happens inside is read from the kernel's log, which
 // the page shows: Serial.log writes there.
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -40,6 +40,7 @@ async function run() {
   await page.goto(URL);
   await desktopUp(page);
   await logged(page, 'New disk formatted');
+  await logged(page, 'net: address 10.0.2.15');
   await openPrompt(page);
   await page.keyboard.type('Serial.log("six times seven is #{6 * 7}")\n', { delay: 20 });
   await logged(page, 'six times seven is 42');

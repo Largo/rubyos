@@ -168,7 +168,7 @@ module PCI
   NAMES = { 0x80861237 => 'Intel 440FX host bridge', 0x80867000 => 'Intel PIIX3 ISA bridge',
             0x80867010 => 'Intel PIIX3 IDE', 0x80867113 => 'Intel PIIX4 ACPI',
             0x12341111 => 'QEMU standard VGA', 0x8086100e => 'Intel e1000 network',
-            0x80862415 => 'Intel AC97 audio' }.freeze
+            0x80862415 => 'Intel AC97 audio', 0x10ec8139 => 'Realtek RTL8139 network' }.freeze
 
   # a device is dev * 8 + fn on bus 0
   def self.read(device, offset)

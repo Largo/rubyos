@@ -25,8 +25,10 @@
     What you copy inside RubyOS goes to your clipboard too.</p>
   <h2>What is different from the PC</h2>
   <p>The window manager, the apps, the drivers, the scheduler and the live Ruby prompt are the same
-    code. The drivers find a screen, a clock, a sound card and a hard disk. The disk is kept in this
-    browser's storage, so your files are still there when you come back. It needs a recent browser: Ruby's Fibers switch stacks with JSPI, and
+    code. The drivers find a screen, a clock, a sound card, a hard disk and a network card. The disk is kept in this
+    browser's storage, so your files are still there when you come back. The network card's cable ends in this page: RubyOS sends real
+    network packets, and the page answers as its router and makes the web requests for it, so only servers that
+    let other sites read them answer (the Weather app's does). It needs a recent browser: Ruby's Fibers switch stacks with JSPI, and
     integers are 64 bits wide thanks to 64-bit memory.</p>
   <p>The PC kernel itself also runs in the browser, slowly, inside an emulator:
     <a href="pc.html">RubyOS in QEMU Wasm</a>.</p>

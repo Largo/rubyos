@@ -20,7 +20,7 @@ mouse pointer. Double-click an icon or use the start menu.
 
 | App | What it does |
 |-----|--------------|
-| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `irb` is a prompt on the running kernel |
+| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network |
 | Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
 | Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
 | Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
@@ -31,6 +31,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | Notes | Sticky notes: a list with search on the left, the note on the right; saved by itself as `note-N` files |
 | Gem Miner | A game: dig out the rock without striking a hidden ruby. Three sizes, mouse or keyboard, best times |
 | Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
+| Weather | The weather of a place, fetched from wttr.in over RubyOS's own network card driver and TCP/IP stack, with pictures drawn in Ruby ([docs/NETWORK.md](docs/NETWORK.md)) |
 | Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
 | About | The version, what is Ruby and what is not, memory, credits |
 
@@ -85,10 +86,11 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
-| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk), Fibers by JSPI ([below](#in-the-browser)) |
+| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
 hardware through small functions such as `hw_outb` and `hw_poke32`; drivers are Ruby on top.
@@ -159,7 +161,7 @@ and by Emscripten to WebAssembly instead of x86-64. Nothing is emulated, so the 
 second after the download, and apps open at once.
 
 `wasm/web.c` takes the place of `kernel.c` and `boot.S`. It is the machine the Ruby drivers talk to: a
-screen in memory, the hardware clock, the timer chip, a sound card, a hard disk, and "nothing there" for
+screen in memory, the hardware clock, the timer chip, a sound card, a hard disk, a network card, and "nothing there" for
 every other I/O port.
 
 | What a kernel needs | On the PC | In the browser |
@@ -170,6 +172,7 @@ every other I/O port.
 | Screen and input | the VGA card, PS/2 | the page shares the worker's memory, draws from it and writes events into HostLink's ring |
 | Sound | QEMU's AC97 card | `wasm/sound.c` is an AC97 card as far as `lib/ac97.rb` uses one; the page plays its buffers with WebAudio (`web/sound.js`) |
 | Files | an IDE disk (`build/disk.img`) | `wasm/disk.c` is an IDE disk as far as `lib/ata.rb` uses one; the page keeps its sectors in the browser's storage (`web/disk.js`) |
+| Network | QEMU's RTL8139 card and its user network | `wasm/net.c` is an RTL8139 card as far as `lib/rtl8139.rb` uses one; the page is the router at the other end of the cable (`web/net.js`): it answers ARP, DHCP and pings, passes DNS on, and makes the HTTP requests again with `fetch` |
 | Ctrl+C for a running program | the timer interrupt | the page sets a flag in the shared memory six times a second |
 | Deep recursion | a guard page, then SystemStackError | the interpreter runs on a JSPI stack of its own, whose overflow the caller survives |
 
@@ -191,7 +194,7 @@ desktop takes about half a minute to appear.
 QEMU Wasm has no display, so the page reads the screen straight from the emulated machine's video
 memory. It finds it by a marker that `lib/host_link.rb` writes after the visible screen. Keys and the
 mouse go the other way through a ring buffer in the same place, which the window manager polls; QEMU's
-monitor and serial port proved slow to pass input on in WebAssembly. Sound is off.
+monitor and serial port proved slow to pass input on in WebAssembly. Sound and the network are off.
 
 The `Pages` GitHub workflow builds both, QEMU Wasm (`web/build-qemu.sh`, cached) included, puts the
 pages together (`web/assemble.sh`), boots the WebAssembly port in a headless browser
@@ -220,7 +223,11 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   Without a disk, files are lost on reboot. In the browser the disk is kept in that browser's storage
   for the page: another browser, a private window or cleared site data starts with a blank one, and
   two tabs open at once overwrite each other's disk. More in [docs/DISK.md](docs/DISK.md).
-- There is no network driver.
+- The network speaks plain HTTP only: there is no TLS, so no HTTPS. It is IPv4 only, opens
+  connections but accepts none, and its one card (RTL8139) was only tried in QEMU. In the browser
+  the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
+  them (CORS) answer, and `ntp` gets the time of your own computer. More in
+  [docs/NETWORK.md](docs/NETWORK.md).
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
   the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.

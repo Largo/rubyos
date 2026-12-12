@@ -9,6 +9,16 @@ require_relative 'lib/sched'
 require_relative 'lib/ata'
 require_relative 'lib/rubyfs'
 require_relative 'lib/files'
+require_relative 'lib/rtl8139'
+require_relative 'lib/net/bytes'
+require_relative 'lib/net/network'
+require_relative 'lib/net/tcp'
+require_relative 'lib/net/operation'
+require_relative 'lib/net/dhcp'
+require_relative 'lib/net/dns'
+require_relative 'lib/net/ping'
+require_relative 'lib/net/ntp'
+require_relative 'lib/net/http'
 require_relative 'lib/app'
 require_relative 'lib/clipboard'
 require_relative 'lib/ui'
@@ -28,6 +38,7 @@ module RubyOS
   def self.wm = @wm
   def self.sched = @sched
   def self.files = @files
+  def self.net = @net
 
   # who gets what puts prints (the app that ran the code); nil: the serial log
   def self.stdout_sink = @sink
@@ -86,6 +97,8 @@ module RubyOS
     @host_link = HostLink.new(lfb, W, H)
     @sched = Scheduler.new
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
+    @net = Network.new(Rtl8139.new)
+    Serial.log(@net.present? ? "net: RTL8139, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
     @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
@@ -94,6 +107,7 @@ module RubyOS
     Preferences.load
     @sched.spawn('desktop') { desktop_task }
     @sched.spawn('disk') { @files.write_behind }
+    @sched.spawn('net') { @net.run } if @net.present?
     @sched.run
   end
 
