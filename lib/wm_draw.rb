@@ -245,9 +245,9 @@ class WM
     return if @clip.left >= START_W
 
     back.rrect(8, top + 6, 40, 36, 8, @menu_open ? 0x50FFFFFF : 0x20FFFFFF)
-    back.tri(18, top + 18, 38, top + 18, 28, top + 34, Theme::ACCENT)
-    back.tri(21, top + 12, 35, top + 12, 38, top + 18, 0xFFFF6B95)
-    back.tri(21, top + 12, 18, top + 18, 38, top + 18, 0xFFFF6B95)
+    back.tri(18, top + 18, 38, top + 18, 28, top + 34, Theme.accent)
+    back.tri(21, top + 12, 35, top + 12, 38, top + 18, Theme.accent_light)
+    back.tri(21, top + 12, 18, top + 18, 38, top + 18, Theme.accent_light)
   end
 
   def draw_taskbar_button(back, win, left, top, width)
@@ -261,13 +261,13 @@ class WM
       back.text(left + 40, top + 16, win.shown_title, win.minimized ? Theme::DIM : Theme::TEXT, Gfx::UI)
       unclip(back)
     end
-    back.fill(left + (width / 2) - 10, top + 40, 20, 2, Theme::ACCENT) if active
+    back.fill(left + (width / 2) - 10, top + 40, 20, 2, Theme.accent) if active
   end
 
   def draw_clock(back, top)
     left = @w - CLOCK_W - SHOW_DESKTOP_W + 30
     back.text(left, top + 7, @clock, Theme::TEXT, Gfx::BOLD)
-    back.text(left, top + 26, format('%04d-%02d-%02d', Clock.year, Clock.month, Clock.day), Theme::DIM, Gfx::SMALL)
+    back.text(left, top + 26, Clock.date_label, Theme::DIM, Gfx::SMALL)
     back.fill(@w - SHOW_DESKTOP_W, top + 8, 1, TASKBAR_H - 16, 0x40FFFFFF) # the "show desktop" strip
   end
 
@@ -312,7 +312,7 @@ class WM
       next if hidden?(toast, 18)
 
       draw_glass_panel(back, toast, 10, 0xD8202232, 110)
-      back.fill(toast.left, toast.top + 10, 3, 20, Theme::ACCENT)
+      back.fill(toast.left, toast.top + 10, 3, 20, Theme.accent)
       back.text(toast.left + 20, toast.top + 12, text, Theme::TEXT, Gfx::UI)
     end
   end

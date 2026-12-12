@@ -96,7 +96,16 @@ What users expect of every app:
 - `RubyOS.reboot` saves what is not on the disk yet, then resets the machine.
 - `RubyOS.sched.spawn('name') { ... Fiber.yield ... }`: a cooperative task.
   Everything shares one CPU: a long loop in `tick` freezes the desktop.
-- `Clock.hm`, `Clock.year` etc. read the hardware clock; `Port.ticks` counts 10 ms.
+- `Clock.hour`, `Clock.minute`, `Clock.year`, `Clock.date` etc. are local time: the hardware
+  clock (UTC) plus `Clock.offset` minutes, which Settings sets. `Clock.label` is the time as the
+  taskbar shows it (12 or 24 hours, with or without seconds). `Port.ticks` counts 10 ms.
+- `Preferences` (`lib/preferences.rb`) holds what Settings stores in the file `settings`
+  (`key=value` lines) and applies it at boot.
+- `RubyOS.wm.wallpaper = canvas` replaces the desktop background (a Canvas of the screen's size).
+  `Wallpapers.choose(name)` paints one of `Wallpapers::NAMES` in a background task. To add a
+  wallpaper, subclass `WallpaperDesign` in `lib/wallpapers/` (it paints one row per call, so the
+  task can stop after any row) and add it to `Wallpapers::NAMES` and `Wallpapers.design`.
+- `Dice.new(seed)` (`lib/dice.rb`): repeatable random numbers, `roll(limit)` and `between(low, high)`.
 - Hardware: `Port.inb/outb/inw/outw/inl/outl`, `Port.peek32/poke32(address)`,
   `PCI.find(vendor, device)` → device number or -1, `PCI.bar(device, n)`,
   `PCI.enable(device)` (bus mastering), `HW.hw_dma(bytes)` → physically
@@ -140,7 +149,8 @@ To add glyphs, extend `EXTRA` in `tools/mkfont.py` and regenerate
 
 Colors from `Theme`: `WINDOW` (app background), `PANEL`, `FIELD`, `BORDER`,
 `TEXT`, `DIM`, `FAINT`, `ACCENT` (ruby red), `ACCENT2`, `BLUE`, `GREEN`,
-`YELLOW`, `ORANGE`, `SELECTION`. Use them so the apps look like one system:
+`YELLOW`, `ORANGE`, `SELECTION`. `Theme.accent` is the accent color chosen in Settings
+(`Theme::ACCENT` is its default) and `Theme.accent_light` a lighter shade of it. Use them so the apps look like one system:
 dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
 
 ## Shared pieces (`lib/ui.rb`, `lib/clipboard.rb`)
@@ -181,4 +191,5 @@ Files written in one run are there in the next: the disk is `build/disk.img`. De
 one, or pass `-e RUBYOS_DISK=/os/build/other.img` or `-e RUBYOS_DISK=none`.
 Desktop icons sit in a column at x = 66, y = 46 + 92 × index (7 per column, next column
 104 px to the right), in `Apps::NAMES` order;
+the start menu lists 9 apps per column;
 the start menu button is at (28, 696). The screen is 1280 × 720.

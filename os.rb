@@ -15,9 +15,13 @@ require_relative 'lib/ui'
 require_relative 'lib/wallpaper'
 require_relative 'lib/host_link'
 require_relative 'lib/wm'
+require_relative 'lib/wm_personal'
+require_relative 'lib/wallpapers'
+require_relative 'lib/preferences'
 require_relative 'apps/registry'
 
 module RubyOS
+  VERSION = '0.2'.freeze
   W = 1280
   H = 720
 
@@ -85,6 +89,8 @@ module RubyOS
     @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
+    Wallpapers.keep_default(@wm.wallpaper)
+    Preferences.load
     @sched.spawn('desktop') { desktop_task }
     @sched.spawn('disk') { @files.write_behind }
     @sched.run

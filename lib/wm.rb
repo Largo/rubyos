@@ -180,7 +180,7 @@ class WM
     now = HW.hw_ticks
     if now - @clock_checked >= CLOCK_CHECK_TICKS
       @clock_checked = now
-      time = Clock.hm
+      time = Clock.label
       if time != @clock
         @clock = time
         damage(@w - 160, bar_top, 160, TASKBAR_H)

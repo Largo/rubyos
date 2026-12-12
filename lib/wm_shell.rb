@@ -81,8 +81,8 @@ class WM
   end
 
   # ---- the start menu ----
-  def menu_h = MENU_HEAD_H + (RubyOS.app_names.size * MENU_ITEM_H) + MENU_FOOT_H + 14
-  def menu_rect = Rect.new(8, bar_top - 8 - menu_h, 8 + MENU_W, bar_top - 8)
+  def menu_h = MENU_HEAD_H + (menu_rows * MENU_ITEM_H) + MENU_FOOT_H + 14
+  def menu_rect = Rect.new(8, bar_top - 8 - menu_h, 8 + (menu_columns * menu_column_w), bar_top - 8)
 
   # the items: the apps, then "Restart"
   def menu_items = RubyOS.app_names.size + 1
@@ -108,8 +108,9 @@ class WM
   def menu_item_rect(index)
     menu = menu_rect
     if index < RubyOS.app_names.size
-      top = menu.top + MENU_HEAD_H + (index * MENU_ITEM_H)
-      Rect.new(menu.left + 10, top, menu.right - 10, top + MENU_ITEM_H - 4)
+      left = menu.left + ((index / MENU_ROWS) * menu_column_w)
+      top = menu.top + MENU_HEAD_H + ((index % MENU_ROWS) * MENU_ITEM_H)
+      Rect.new(left + 10, top, left + menu_column_w - 10, top + MENU_ITEM_H - 4)
     else
       Rect.new(menu.left + 10, menu.bottom - MENU_FOOT_H + 4, menu.right - 10, menu.bottom - 8)
     end
@@ -121,7 +122,7 @@ class WM
 
     menu_items.times do |index|
       item = menu_item_rect(index)
-      return index if y >= item.top && y < item.bottom
+      return index if x >= item.left && x < item.right && y >= item.top && y < item.bottom
     end
     -1
   end
@@ -158,8 +159,16 @@ class WM
     when 'home' then hover_menu(0)
     when 'end' then hover_menu(menu_items - 1)
     when 'enter' then menu_enter
+    when 'right' then hover_menu_column(MENU_ROWS)
+    when 'left' then hover_menu_column(-MENU_ROWS)
     else menu_letter(event)
     end
+  end
+
+  # Left and Right: the same row of the next column, if there is an app there
+  def hover_menu_column(step)
+    index = @menu_hot + step
+    hover_menu(index) if @menu_hot >= 0 && index >= 0 && index < RubyOS.app_names.size
   end
 
   def menu_enter

@@ -206,7 +206,7 @@ class ClockApp < App
     y = CONTENT_TOP - 4
     after = canvas.text(x, y, format('%02d:%02d', hour, minute), Theme::TEXT, Gfx::HUGE)
     after = canvas.text(after + 4, y + 26, format('%02d', second), Theme::DIM, Gfx::TITLE)
-    canvas.text(after + 8, y + 34, 'UTC', Theme::FAINT, Gfx::SMALL)
+    canvas.text(after + 8, y + 34, Clock.offset == 0 ? 'UTC' : Clock.zone_name, Theme::FAINT, Gfx::SMALL)
     canvas.text(x, y + 76, date_text, Theme::DIM, Gfx::UI)
   end
 

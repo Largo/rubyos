@@ -28,6 +28,11 @@ mouse pointer. Double-click an icon or use the start menu.
 | System Monitor | Memory, a CPU-busy estimate, tasks with their CPU share (and End task), PCI devices and the kernel log |
 | Clock | An analog clock, a calendar, a stopwatch, a timer with presets and an alarm |
 | Paint | Brush, line, rectangle, ellipse, text, flood fill, eraser, undo, a color mixer; saves to Files |
+| Notes | Sticky notes: a list with search on the left, the note on the right; saved by itself as `note-N` files |
+| Gem Miner | A game: dig out the rock without striking a hidden ruby. Three sizes, mouse or keyboard, best times |
+| Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
+| Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
+| About | The version, what is Ruby and what is not, memory, credits |
 
 Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
 every text field share one clipboard.
@@ -40,13 +45,16 @@ right end of the taskbar hides all windows, and shows them again.
 |-----|---|
 | Alt+Tab | the previous window; keep Alt down and press Tab again to go through all of them (Shift: backwards) |
 | Ctrl+W | closes the window |
-| the logo key, or Ctrl+Esc | the start menu: Up, Down, a letter, Enter, Esc |
+| the logo key, or Ctrl+Esc | the start menu: arrow keys, a letter, Enter, Esc |
 | Ctrl+Alt+D | hides all windows, and shows them again |
 
 **Ctrl+C stops a running program**: one started with F5 in Code, a line at irb, or an irb `spawn`
 task that does not yield. The program gets an `Interrupt` (its `ensure` blocks run), Code and the
 Terminal show it, and the desktop carries on. A program that runs for more than two seconds puts
 a note on the screen saying so. When nothing is running, Ctrl+C copies in Code as before.
+
+Settings keeps its choices in the file `settings` and applies them at boot. A wallpaper other than the
+default is painted by a background task, a few milliseconds at a time, so the desktop stays usable while it appears.
 
 ## The live prompt
 
@@ -73,6 +81,7 @@ About 9,800 lines of Ruby, plus generated font data, and about 270 lines of C an
 | `lib/gfx.rb`, `lib/raster*.rb`, `lib/masks.rb`, `lib/font.rb` | Drawing and text: `Canvas` for the apps, the pixel loops in `Raster` |
 | `lib/wm*.rb`, `lib/window.rb`, `lib/damage.rb` | The window manager and compositor |
 | `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
+| `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
@@ -175,14 +184,16 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
   a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
   Without a disk, as in the browser, files are lost on reboot. More in [docs/DISK.md](docs/DISK.md).
 - There is no network driver.
-- The clock, the timer and the alarm use the hardware clock, which keeps UTC; there are no time zones.
-  The timer and the alarm show a notification and make no sound.
+- The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
   the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.
 - System Monitor's CPU share per task counts 10 ms timer ticks, so short steps are under-counted, and
   all windows are one task (`desktop`).
 - Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows
   heredocs, `=begin` and open quotes across lines but not `%w[...]`, `%q(...)` or multi-line regexps.
+- Settings has no light theme: the apps take their colors from constants in `Theme`. The accent color reaches
+  the window manager, buttons and the new apps; the older apps keep ruby red in places.
+- The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
 - It has only been run in QEMU, not on a real machine.
 
 ## License

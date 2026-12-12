@@ -100,6 +100,19 @@ module Theme
   SELECTION  = 0x664C9AFF
   TITLE_ON   = 0xFF2A2C39
   TITLE_OFF  = 0xFF20212B
+
+  # The accent the user chose in Settings. ACCENT stays the default; code
+  # that should follow the choice asks Theme.accent.
+  @accent = ACCENT
+
+  def self.accent = @accent
+
+  def self.accent=(color)
+    @accent = color | 0xFF000000
+  end
+
+  # the accent mixed with white, for highlights on top of it
+  def self.accent_light = Gfx.mix256(@accent, 0xFFFFFFFF, 77)
 end
 
 # A surface: an image in memory to draw on. A window's client area is one,
@@ -175,7 +188,7 @@ class Canvas
 
   # a rounded button, lighter when hot
   def button(x, y, w, h, label, hot: false, primary: false)
-    base = primary ? Theme::ACCENT : Theme::PANEL
+    base = primary ? Theme.accent : Theme::PANEL
     rrect(x, y, w, h, 7, hot ? Gfx.mix256(base, 0xFFFFFFFF, 31) : base)
     text_center(x, y, w, h, label, Theme::TEXT, Gfx::UI)
   end
