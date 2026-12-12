@@ -83,8 +83,8 @@ class Network
   LAST_PORT = 65_535
 
   # address, netmask, gateway and dns_server are IPv4 addresses (0: not known yet);
-  # names is what DNS has answered so far
-  attr_reader :address, :netmask, :gateway, :dns_server, :frames_in, :frames_out, :names
+  # names is what DNS has answered so far; capture is the packet inspector's tap (lib/net/capture.rb)
+  attr_reader :address, :netmask, :gateway, :dns_server, :frames_in, :frames_out, :names, :capture
 
   def initialize(card)
     @card = card
@@ -103,6 +103,7 @@ class Network
     @next_packet_id = 1
     @frames_in = 0
     @frames_out = 0
+    @capture = PacketCapture.new
   end
 
   def present? = @card.present?
@@ -137,6 +138,7 @@ class Network
       break if frame.empty?
 
       @frames_in += 1
+      @capture.record(false, frame) if @capture.recording?
       handle_frame(frame)
     end
     @connections.each(&:step)
@@ -266,6 +268,7 @@ class Network
     frame.concat(payload)
     @card.transmit(frame)
     @frames_out += 1
+    @capture.record(true, frame) if @capture.recording?
   end
 
   # ---- ARP: which card has this address? ----

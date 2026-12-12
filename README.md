@@ -20,7 +20,7 @@ mouse pointer. Double-click an icon or use the start menu.
 
 | App | What it does |
 |-----|--------------|
-| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `install FILE` puts a live app into the start menu, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network |
+| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `install FILE` puts a live app into the start menu, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network, and `tcpdump` prints its packets as they pass |
 | Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error; a file with an app in it gets a window ([Live apps](#live-apps)). In the browser, **F8** copies a [share link](#share-links) to the program |
 | Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
 | Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
@@ -32,6 +32,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | Gem Miner | A game: dig out the rock without striking a hidden ruby. Three sizes, mouse or keyboard, best times |
 | Ruby Run | A game: a string of rubies that grows with every gem it picks up and must not run into itself or the wall |
 | Weather | The weather of a place, fetched from wttr.in over RubyOS's own network card driver and TCP/IP stack, with pictures drawn in Ruby ([docs/NETWORK.md](docs/NETWORK.md)) |
+| Wire | A packet inspector: every Ethernet frame the network stack sends or receives, live, with the time, the direction, the protocol and a line in words (“Who has 10.0.2.2? Tell 10.0.2.15”); a click shows the decoded headers, whether each checksum is right, and the bytes. Filters by protocol, port, address and direction ([docs/NETWORK.md](docs/NETWORK.md#watching-the-packets)) |
 | Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
 | About | The version, what is Ruby and what is not, memory, credits |
 
@@ -328,7 +329,9 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - The network speaks plain HTTP only: there is no TLS, so no HTTPS. It is IPv4 only, opens
   connections but accepts none, and its one card (RTL8139) was only tried in QEMU. In the browser
   the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
-  them (CORS) answer, and `ntp` gets the time of your own computer. More in
+  them (CORS) answer, and `ntp` gets the time of your own computer. Wire and `tcpdump` see only the
+  frames that pass while they are open (the newest 256), and in the browser those are the frames
+  between RubyOS and the page, not what leaves your computer. More in
   [docs/NETWORK.md](docs/NETWORK.md).
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales

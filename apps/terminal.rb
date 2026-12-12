@@ -60,6 +60,7 @@ class Terminal < App
     'curl' => ['URL', 'fetch a web address over HTTP and print it'],
     'weather' => ['PLACE', 'the weather there, from wttr.in'],
     'ntp' => ['', 'ask a time server for the time'],
+    'tcpdump' => ['[FILTER]', 'print every network frame as it passes: tcpdump dns (again, or Ctrl+C, stops)'],
     'history' => ['', 'the commands typed so far'],
     'fib' => ['N', 'the Nth Fibonacci number, slowly (a benchmark)'],
     'churn' => ['', 'allocate 800 MB to exercise the garbage collector'],
@@ -105,6 +106,9 @@ class Terminal < App
     @irb_line = nil # the same, when it is an irb line
     @program_file = ''
     @typed_ahead = [] # lines entered while the program ran; they run after it
+    @dump_filter = nil # tcpdump is running: the frames it prints
+    @dump_from = 0 # the number of the last frame it has seen
+    @dumped = 0
     puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd')
     puts_line('Type help, or irb for a live Ruby prompt. Tab completes, ↑ recalls.', Theme::DIM)
   end
@@ -243,6 +247,7 @@ class Terminal < App
   def tick
     follow_operation if following?
     follow_program if running?
+    dump_frames if dumping?
     blink
   end
 
@@ -292,7 +297,7 @@ class Terminal < App
     end
   end
 
-  # Ctrl+C stops what runs: the program, or else the network command
+  # Ctrl+C stops what runs: the program, or else the network command, or else tcpdump
   def interrupt
     program = @program
     if program
@@ -300,6 +305,8 @@ class Terminal < App
       program.stop
     elsif following?
       stop_following
+    elsif dumping?
+      stop_dump
     else
       cancel_line
     end
@@ -334,6 +341,7 @@ class Terminal < App
     RubyOS.stdout_sink = nil if RubyOS.stdout_sink == self
     @typed_ahead.clear
     @program&.stop
+    stop_dump if dumping?
   end
 
   # ---- Tab: the word before the cursor is completed ----
@@ -438,7 +446,7 @@ class Terminal < App
     return if command.nil?
 
     ran_system?(command, args) || ran_files?(command, args) || ran_network?(command, args) ||
-      ran_demo?(command, args) || ran_live?(command, args) ||
+      ran_capture?(command, args) || ran_demo?(command, args) || ran_live?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
     RubyOS.wm.drain_stdout

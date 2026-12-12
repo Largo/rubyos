@@ -114,6 +114,7 @@ What users expect of every app:
   `HW.hw_peek8/poke8/peek16/poke16/peek32/poke32` access memory by address.
 - The network ([NETWORK.md](NETWORK.md)): `RubyOS.net.up?`, `RubyOS.net.start(HttpRequest.new(RubyOS.net, url))`,
   then `done?`, `failed?`, `error`, `status` and `body` in `tick`. Plain HTTP only.
+  `RubyOS.net.capture` is the packet tap that Wire and `tcpdump` read: `watch`, `after(number)`, `unwatch`.
 - `Fluxpinel.eval(source)` runs Ruby source in the interpreter and returns the
   value; an error in it raises in the caller (rescue `StandardError`). Set
   `RubyOS.stdout_sink = self` first and call `RubyOS.wm.drain_stdout` after it
