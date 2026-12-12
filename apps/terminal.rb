@@ -29,110 +29,288 @@ class Terminal < App
   def icon_color = 0xFF2E3440
   def initial_size = [720, 440]
 
-  COMMANDS = %w[help irb open ps kill spawn mem lspci date ls cat write grep fib churn raise clear reboot].freeze
+  # each command: what follows it, and what it does (help prints these)
+  HELP = {
+    'help' => ['', 'this list'],
+    'irb' => ['', 'a live Ruby prompt on the running kernel (exit leaves)'],
+    'run' => ['FILE', 'run a Ruby file and show what it prints and its value'],
+    'edit' => ['FILE', 'open a file in Code'],
+    'open' => ['APP', 'start an app: open Clock'],
+    'ls' => ['', 'the files and their sizes'],
+    'cat' => ['FILE', 'print a file'],
+    'write' => ['FILE TEXT', 'make a file with this text'],
+    'cp' => ['FROM TO', 'copy a file'],
+    'mv' => ['FROM TO', 'rename a file'],
+    'rm' => ['FILE', 'delete a file'],
+    'grep' => ['PATTERN', 'the lines of all files that match a regular expression'],
+    'echo' => ['TEXT', 'print the text'],
+    'ps' => ['', 'the tasks of the scheduler'],
+    'kill' => ['PID', 'end a task'],
+    'spawn' => ['', 'start a task that looks for the 2000th prime'],
+    'mem' => ['', 'memory in use, page faults, garbage collections'],
+    'lspci' => ['', 'the PCI devices'],
+    'date' => ['', 'the date and time of the hardware clock'],
+    'history' => ['', 'the commands typed so far'],
+    'fib' => ['N', 'the Nth Fibonacci number, slowly (a benchmark)'],
+    'churn' => ['', 'allocate 800 MB to exercise the garbage collector'],
+    'raise' => ['', 'raise an exception in ring 0 and survive it'],
+    'clear' => ['', 'empty the screen (also Ctrl+L)'],
+    'reboot' => ['', 'restart the machine']
+  }.freeze
+  COMMANDS = HELP.keys.freeze
+  # what Tab completes at the irb prompt
+  IRB_WORDS = %w[files wm ps kill open_app notify spawn pause exit puts RubyOS Port Clock PCI Fiber].freeze
+  FILE_COMMANDS = %w[run edit cat cp mv rm write].freeze
+
+  CELL_H = 18
+  PAD_X = 12
+  PAD_Y = 8
+  BACKGROUND = 0xFF101118
+  LINE_LIMIT = 1000
+  BLINK_TICKS = 53 # half a blink, in 10 ms ticks
+  INPUT_LIMIT = 400
 
   def initialize
     super
+    @char_w = UI.mono_w
     @lines = []
     @colors = []
-    @line = +''
+    @input = TextField.new('', INPUT_LIMIT)
+    @shell_history = CommandHistory.new
+    @irb_history = CommandHistory.new
     @irb = false
     @session = nil
     @prompt = 'ruby> '
-    @scroll = 0
-    @blink = 0
+    @scroll = 0 # rows scrolled back from the newest
+    @blink_start = 0
+    @blink_on = true
+    @focused = false
+    @full_redraw = true
     @open = false
-    puts_line(RubyOS.files.read('motd'), Theme::DIM)
-    puts_line('Type help, or irb for a live Ruby prompt.', Theme::DIM)
+    puts_line(RubyOS.files.read('motd'), Theme::DIM) if RubyOS.files.exist?('motd')
+    puts_line('Type help, or irb for a live Ruby prompt. Tab completes, ↑ recalls.', Theme::DIM)
   end
 
-  def cell_h = 18
+  def history = @irb ? @irb_history : @shell_history
+  def columns = [(width - (2 * PAD_X)) / @char_w, 10].max
+  def rows = [(height - (2 * PAD_Y)) / CELL_H, 1].max
+  def max_scroll = [@lines.size + 1 - rows, 0].max
+
+  # ---- the lines on the screen ----
 
   def puts_line(text, color = Theme::TEXT)
     @open = false
-    text.split("\n", -1).each do |l|
-      @lines << l
+    text.split("\n", -1).each { |line| add_wrapped(line, color) }
+    trim_lines
+    @scroll = 0
+    changed
+  end
+
+  # a line longer than the window continues on the next row
+  def add_wrapped(line, color)
+    rest = line.gsub("\t", '  ')
+    wide = columns
+    while rest.length > wide
+      @lines << rest[0, wide]
       @colors << color
+      rest = rest[wide, rest.length - wide]
     end
-    while @lines.size > 600
+    @lines << rest
+    @colors << color
+  end
+
+  def trim_lines
+    while @lines.size > LINE_LIMIT
       @lines.shift
       @colors.shift
     end
-    @scroll = 0
-    invalidate
   end
 
   # what puts printed (Kernel#puts goes to the stdout queue); a line
   # without its newline stays open for the next write
   def write(text)
-    parts = text.split("\n", -1)
-    parts.each_with_index do |p, i|
-      if i == 0 && @open && !@lines.empty?
-        @lines[-1] = @lines[-1] + p
-      else
-        @lines << p
-        @colors << Theme::TEXT
-      end
+    if @open && !@lines.empty?
+      @colors.pop
+      text = @lines.pop + text
     end
+    text.split("\n", -1).each { |line| add_wrapped(line, Theme::TEXT) }
     @open = !text.end_with?("\n")
     unless @open
       @lines.pop
       @colors.pop
     end
+    trim_lines
     @scroll = 0
+    changed
+  end
+
+  def clear
+    @lines = []
+    @colors = []
+    @scroll = 0
+  end
+
+  # ---- drawing ----
+
+  def changed
+    @full_redraw = true
     invalidate
   end
 
-  def draw(c)
-    c.clear(0xFF101118)
-    rows = (c.h - 16) / cell_h
-    all = @lines.size + 1
-    first = [all - rows - @scroll, 0].max
-    y = 8
-    i = first
-    while i < @lines.size && y < c.h - cell_h
-      c.text(12, y, @lines[i], @colors[i], Gfx::MONO)
-      y += cell_h
-      i += 1
-    end
-    return unless @scroll == 0
+  def resized(_width, _height)
+    @scroll = @scroll.clamp(0, max_scroll)
+    changed
+  end
 
-    x = c.text(12, y, @prompt, Theme::ACCENT, Gfx::MONO)
-    x = c.text(x, y, @line, Theme::TEXT, Gfx::MONO)
-    c.fill(x + 1, y + 2, 8, cell_h - 3, @blink < 15 ? 0xC0E8E9F0 : 0x30E8E9F0) if RubyOS.wm.focused == window
+  # the first of the rows shown; the row after the last line is the prompt
+  def first_row = [@lines.size + 1 - rows - @scroll, 0].max
+  def row_y(row) = PAD_Y + ((row - first_row) * CELL_H)
+  def prompt_shown? = first_row + rows > @lines.size
+
+  # A blink draws only the prompt's row; everything else draws all.
+  def draw(canvas)
+    if @full_redraw
+      @full_redraw = false
+      canvas.clear(BACKGROUND)
+      draw_lines(canvas)
+      UI.scrollbar(canvas, 0, 0, width, height, first_row, rows, @lines.size + 1)
+    end
+    draw_prompt(canvas) if prompt_shown?
+  end
+
+  def draw_lines(canvas)
+    row = first_row
+    last = [first_row + rows, @lines.size].min
+    while row < last
+      canvas.text(PAD_X, row_y(row), @lines[row], @colors[row], Gfx::MONO)
+      row += 1
+    end
+  end
+
+  # the prompt and the line being typed; a line wider than the window
+  # shows the part around the cursor
+  def draw_prompt(canvas)
+    y = row_y(@lines.size)
+    canvas.fill(0, y, width - 10, CELL_H, BACKGROUND)
+    typed = @prompt + @input.text
+    cursor = @prompt.length + @input.cursor
+    hidden = [cursor - columns + 1, 0].max
+    shown_prompt = hidden < @prompt.length ? @prompt[hidden, @prompt.length - hidden] : ''
+    x = canvas.text(PAD_X, y, shown_prompt, Theme::ACCENT, Gfx::MONO)
+    from = [hidden, @prompt.length].max
+    canvas.text(x, y, typed[from, columns - shown_prompt.length].to_s, Theme::TEXT, Gfx::MONO)
+    draw_cursor(canvas, PAD_X + ((cursor - hidden) * @char_w), y)
+  end
+
+  # a block while the window has the keyboard, an outline otherwise
+  def draw_cursor(canvas, x, y)
+    if @focused
+      canvas.fill(x, y + 2, 2, CELL_H - 3, @blink_on ? 0xFFE8E9F0 : 0x30E8E9F0)
+    else
+      canvas.rrect_line(x, y + 2, @char_w, CELL_H - 3, 1, Theme::FAINT)
+    end
   end
 
   def tick
-    @blink = (@blink + 1) % 30
-    invalidate if @blink == 0 || @blink == 15
-  end
+    focused = RubyOS.wm.focused == window
+    blink_on = ((Port.ticks - @blink_start) / BLINK_TICKS).even?
+    return if focused == @focused && (blink_on == @blink_on || !focused)
 
-  def mouse(e)
-    return unless e.kind == 'wheel'
-
-    @scroll = (@scroll - (e.wheel * 3)).clamp(0, [@lines.size, 0].max)
+    @focused = focused
+    @blink_on = blink_on
     invalidate
   end
 
-  def key(e)
-    case e.name
-    when 'enter'
-      line = @line
-      @line = +''
-      @lines << (@prompt + line)
-      @colors << Theme::DIM
-      Serial.log "shell: #{line}"
-      RubyOS.stdout_sink = self
-      @open = false
-      @irb ? feed_irb(line) : run(line)
-    when 'backspace' then @line.chop!
-    when 'pgup' then @scroll = [@scroll + 10, @lines.size].min
-    when 'pgdn' then @scroll = [@scroll - 10, 0].max
+  # ---- the mouse and the keyboard ----
+
+  def mouse(event)
+    scroll_by(-event.wheel * 3) if event.kind == 'wheel'
+  end
+
+  def scroll_by(count)
+    @scroll = (@scroll + count).clamp(0, max_scroll)
+    changed
+  end
+
+  def key(event)
+    @blink_start = Port.ticks
+    @blink_on = true
+    return scroll_by(rows - 1) if event.name == 'pgup'
+    return scroll_by(1 - rows) if event.name == 'pgdn'
+
+    @scroll = 0
+    if event.ctrl
+      control_key(event.name)
     else
-      @line << e.char unless e.char.empty? || e.char == "\t"
+      plain_key(event)
     end
-    @blink = 0
-    invalidate
+    changed
+  end
+
+  def plain_key(event)
+    case event.name
+    when 'enter' then submit
+    when 'up' then @input.text = history.older(@input.text)
+    when 'down' then @input.text = history.newer(@input.text)
+    when 'tab' then complete
+    when 'esc' then @input.clear
+    else @input.key(event)
+    end
+  end
+
+  def control_key(name)
+    case name
+    when 'c' then cancel_line
+    when 'l' then clear
+    when 'u' then @input.clear
+    when 'v' then @input.insert(Clipboard.text.split("\n")[0].to_s)
+    end
+  end
+
+  # Ctrl+C: the line typed so far is dropped
+  def cancel_line
+    puts_line("#{@prompt}#{@input.text}^C", Theme::DIM)
+    @input.clear
+  end
+
+  def submit
+    line = @input.text.dup
+    @input.clear
+    history.add(line)
+    puts_line(@prompt + line, Theme::DIM)
+    Serial.log "shell: #{line}"
+    RubyOS.stdout_sink = self
+    @irb ? feed_irb(line) : run(line)
+  end
+
+  def closed
+    RubyOS.stdout_sink = nil if RubyOS.stdout_sink == self
+  end
+
+  # ---- Tab: the word before the cursor is completed ----
+
+  def complete
+    before = @input.text[0, @input.cursor]
+    space = before.rindex(' ')
+    word = space ? before[space + 1, before.length - space - 1] : before
+    matches = Completion.matches(completion_words(before, word), word)
+    return if matches.empty?
+
+    ending = Completion.common_prefix(matches)
+    ending += ' ' if matches.size == 1 && !@irb
+    @input.insert(ending[word.length, ending.length - word.length].to_s)
+    puts_line(matches.join('  '), Theme::DIM) if matches.size > 1 && ending == word
+  end
+
+  # the first word is a command; after it come file names, or app names for open
+  def completion_words(before, word)
+    return IRB_WORDS + RubyOS.files.names if @irb
+    return COMMANDS if before.length == word.length
+
+    command = before.split[0].to_s
+    return RubyOS.app_names if command == 'open'
+
+    FILE_COMMANDS.include?(command) ? RubyOS.files.names : []
   end
 
   def start_irb
@@ -142,6 +320,7 @@ class Terminal < App
     end
     @irb = true
     @prompt = 'fx> '
+    retitle
     puts_line('Fluxpinel. Try: files, wm.notify("hi"), ps, spawn, open_app("Terminal"), Port. exit leaves.', Theme::DIM)
   end
 
@@ -157,6 +336,7 @@ class Terminal < App
       @irb = false
       @session = nil
       @prompt = 'ruby> '
+      retitle
     end
   end
 
@@ -167,20 +347,23 @@ class Terminal < App
     ran_system?(command, args) || ran_files?(command, args) || ran_demo?(command, args) ||
       puts_line("#{command}: command not found", Theme::YELLOW)
   rescue StandardError => e
+    RubyOS.wm.drain_stdout
     puts_line("#{e.class}: #{e.message}", Theme::YELLOW)
   end
 
   # each ran_*? runs the command and returns true when it knew the command
   def ran_system?(command, args)
     case command
-    when 'help' then puts_line(COMMANDS.join(' '))
+    when 'help' then show_help
     when 'irb' then start_irb
     when 'open' then RubyOS.launch(args.join(' '))
-    when 'ps' then RubyOS.sched.tasks.each { |t| puts_line(format('%3d  %-12s %7d runs', t.pid, t.name, t.runs)) }
+    when 'ps' then RubyOS.sched.tasks.each { |t| puts_line(format('%3d  %-14s %7d runs', t.pid, t.name, t.runs)) }
     when 'kill' then RubyOS.sched.kill(args[0].to_i)
     when 'mem' then show_memory
     when 'lspci' then PCI.scan.each { |device| puts_line(device) }
     when 'date' then puts_line(Clock.now)
+    when 'history' then history.entries.each_with_index { |line, index| puts_line(format('%4d  %s', index + 1, line)) }
+    when 'echo' then puts_line(args.join(' '))
     when 'clear' then clear
     when 'reboot' then HW.hw_outb(0x64, 0xFE)
     else return false
@@ -188,16 +371,57 @@ class Terminal < App
     true
   end
 
+  def show_help
+    HELP.each { |name, about| puts_line(format('  %-16s %s', "#{name} #{about[0]}", about[1])) }
+    puts_line('Tab completes commands and file names, ↑ ↓ recall, PgUp PgDn scroll back.', Theme::DIM)
+  end
+
   def ran_files?(command, args)
     files = RubyOS.files
     case command
-    when 'ls' then files.names.each { |name| puts_line(format('%6d  %s', files.read(name).bytesize, name)) }
-    when 'cat' then puts_line(files.read(args[0].to_s))
-    when 'write' then files[args[0].to_s] = args.drop(1).join(' ')
+    when 'ls' then files.names.each { |name| puts_line(format('%7d  %s', files.read(name).bytesize, name)) }
+    when 'cat' then puts_line(file_text(args[0]))
+    when 'write' then files[file_argument(args[0])] = args.drop(1).join(' ')
+    when 'cp' then files[file_argument(args[1])] = file_text(args[0]).dup
+    when 'mv' then move_file(args[0], args[1])
+    when 'rm' then files.delete(args[0]) if file_text(args[0])
     when 'grep' then grep(Regexp.new(args[0].to_s))
+    when 'run' then run_file(args[0])
+    when 'edit' then RubyOS.open_file('Code', args[0]) if file_text(args[0])
     else return false
     end
     true
+  end
+
+  # the text of the file a command names; a missing name or file is an error with a plain message
+  def file_text(name)
+    RubyOS.files[file_argument(name)] || raise(ArgumentError, "no file called #{name}")
+  end
+
+  def file_argument(name)
+    raise ArgumentError, 'which file? (ls lists them)' if name.nil? || name.empty?
+
+    name
+  end
+
+  def move_file(from, to)
+    text = file_text(from)
+    RubyOS.files[file_argument(to)] = text
+    RubyOS.files.delete(from) unless from == to
+  end
+
+  # runs a Ruby file in the interpreter, as F5 in Code does
+  def run_file(name)
+    source = file_text(name)
+    started = Port.ticks
+    result = Fluxpinel.eval(source)
+    RubyOS.wm.drain_stdout
+    puts_line("=> #{result.inspect}", Theme::GREEN)
+    puts_line("ran #{name} in #{(Port.ticks - started) * 10} ms", Theme::DIM)
+  # everything user code can raise; left uncaught, any of them would end the kernel
+  rescue ScriptError, SystemStackError, NoMemoryError, SystemExit, SignalException => e
+    RubyOS.wm.drain_stdout
+    puts_line("#{e.class}: #{e.message}", Theme::YELLOW)
   end
 
   def ran_demo?(command, args)
@@ -214,11 +438,6 @@ class Terminal < App
   def show_memory
     puts_line(format('%d MB RAM, %d KB in use, %d page faults, GC ran %d times',
                      HW.hw_stat(0) >> 20, HW.hw_stat(1) >> 10, HW.hw_stat(2), GC.count))
-  end
-
-  def clear
-    @lines = []
-    @colors = []
   end
 
   def grep(pattern)
@@ -249,5 +468,54 @@ class Terminal < App
       term.puts_line("[primes] the 2000th prime is #{n - 1}", Theme::GREEN)
     end
     puts_line("started pid #{pid}")
+  end
+end
+
+# The lines typed at a prompt, for ↑ and ↓. The line being typed when the
+# walk starts is kept and comes back below the newest entry.
+class CommandHistory
+  LIMIT = 200
+
+  attr_reader :entries
+
+  def initialize
+    @entries = []
+    @position = 0
+    @draft = ''
+  end
+
+  def add(line)
+    @entries << line unless line.strip.empty? || line == @entries[-1]
+    @entries.shift while @entries.size > LIMIT
+    @position = @entries.size
+  end
+
+  def older(current)
+    return current if @position == 0
+
+    @draft = current.dup if @position == @entries.size
+    @position -= 1
+    @entries[@position]
+  end
+
+  def newer(current)
+    return current if @position >= @entries.size
+
+    @position += 1
+    @position == @entries.size ? @draft : @entries[@position]
+  end
+end
+
+# Tab completion: the words that start with what was typed.
+module Completion
+  def self.matches(words, prefix) = words.select { |word| word.start_with?(prefix) }.sort
+
+  # what all the words begin with
+  def self.common_prefix(words)
+    prefix = words[0].to_s
+    words.each do |word|
+      prefix = prefix[0, prefix.length - 1] until word.start_with?(prefix)
+    end
+    prefix
   end
 end

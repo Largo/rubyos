@@ -42,6 +42,15 @@ class App
     @window&.dirty = true
   end
 
+  # The title changed (a file name in it): the window manager draws the
+  # title bar and the taskbar again.
+  def retitle
+    return unless @window
+
+    wm.damage_window(@window)
+    wm.damage(0, wm.h - WM::TASKBAR_H, wm.w, WM::TASKBAR_H)
+  end
+
   def wm = RubyOS.wm
   def width = @window ? @window.cw : initial_size[0]
   def height = @window ? @window.ch : initial_size[1]
