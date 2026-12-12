@@ -5,6 +5,7 @@ class Window
   RADIUS = 10
   MIN_W = 200
   MIN_H = 120
+  GRIP = 14 # the resize corner at the bottom right
 
   attr_accessor :x, :y, :dirty, :minimized, :shown_title
   attr_reader :app, :canvas, :w, :h
@@ -39,13 +40,17 @@ class Window
   def contains?(px, py) = px >= @x && py >= @y && px < @x + @w && py < @y + @h
   def in_title?(px, py) = contains?(px, py) && py < @y + TITLE_H
   def in_client?(px, py) = contains?(px, py) && py >= @y + TITLE_H
-  def in_grip?(px, py) = px >= @x + @w - 14 && py >= @y + @h - 14 && contains?(px, py)
+  def in_grip?(px, py) = px >= @x + @w - GRIP && py >= @y + @h - GRIP && contains?(px, py)
 
-  # True when the window hides everything behind the rectangle: the frame's
-  # first and last RADIUS rows have round corners that show what is behind.
-  def covers?(left, top, right, bottom)
-    left >= @x && right <= @x + @w && top >= @y + RADIUS && bottom <= @y + @h - RADIUS
-  end
+  # the frame: title bar and client area
+  def frame = Rect.new(@x, @y, @x + @w, @y + @h)
+
+  # everything that changes when the window moves: the frame and its shadow
+  def bounds = Rect.new(@x - 24, @y - 18, @x + @w + 24, @y + @h + 30)
+
+  # The part that hides everything behind it: all but the first and last
+  # RADIUS rows, where the round corners show what is behind.
+  def opaque = Rect.new(@x, @y + RADIUS, @x + @w, @y + @h - RADIUS)
 
   # the traffic lights: 0 close, 1 minimize, 2 maximize, -1 none
   def light_at(px, py)
@@ -74,20 +79,26 @@ class Window
   def dock(left, top, width, height)
     remember_free_place unless @docked
     @docked = true
+    @maximized = false
     @x = left
     @y = top
     resize(width, height - TITLE_H)
   end
 
-  # back to the place and size from before dock
+  # back to the size from before dock, and to the place
   def undock
     return unless @docked
 
-    @docked = false
-    @maximized = false
+    detach
     @x = @free_x
     @y = @free_y
     resize(@free_w, @free_h)
+  end
+
+  # no longer docked, but stays where it is: the user resizes it by hand
+  def detach
+    @docked = false
+    @maximized = false
   end
 
   def toggle_maximize(screen_w, screen_h)
@@ -99,13 +110,12 @@ class Window
     end
   end
 
+  private
+
   def remember_free_place
     @free_x = @x
     @free_y = @y
     @free_w = cw
     @free_h = ch
   end
-
-  # the rectangle that changes when the window moves: with its shadow
-  def bounds = [@x - 24, @y - 18, @w + 48, @h + 48]
 end

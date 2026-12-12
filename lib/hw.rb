@@ -13,6 +13,7 @@ module HW
   ffi_func :hw_peek16, [:long], :long
   ffi_func :hw_poke32, %i[long long], :void
   ffi_func :hw_peek32, [:long], :long
+  ffi_func :hw_poke64, %i[long long], :void
   ffi_func :hw_sti,    [], :void
   ffi_func :hw_hlt,    [], :void
   ffi_func :hw_ticks,  [], :long

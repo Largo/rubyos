@@ -242,4 +242,10 @@ module Display
   def self.present(back, lfb, x, y, w, h)
     back.raster.present(lfb.to_i, x.to_i, y.to_i, w.to_i, h.to_i)
   end
+
+  # copies all of a small image to the framebuffer of a screen_w x screen_h screen, its top left at (x, y)
+  # @rbs (Canvas, untyped, untyped, untyped, untyped, untyped) -> void
+  def self.present_at(image, lfb, screen_w, screen_h, x, y)
+    image.raster.present_at(lfb.to_i, screen_w.to_i, screen_h.to_i, x.to_i, y.to_i)
+  end
 end

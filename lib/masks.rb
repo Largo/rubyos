@@ -8,6 +8,8 @@ module Masks
   @rings = []
   @shadow_keys = []
   @shadows = []
+  @edge_keys = []
+  @edges = []
 
   # How much (0..255) of each pixel of a radius x radius square a disc
   # covers whose center is the square's bottom right corner.
@@ -45,9 +47,20 @@ module Masks
     @shadows.last
   end
 
-  # the darkness of the shadow distance pixels (0...size) from a straight edge
-  # @rbs (Integer, Integer, Integer) -> Integer
-  def self.shadow_edge(distance, size, alpha) = fade(distance + 0.5, size, alpha)
+  # the darkness of that shadow beside a straight edge: one value for each
+  # of the size pixels away from it
+  # @rbs (Integer, Integer) -> Array[Integer]
+  def self.shadow_edge(size, alpha)
+    key = (size << 12) | alpha
+    index = @edge_keys.index(key)
+    return @edges[index] if index
+
+    edge = Array.new(size, 0)
+    size.times { |distance| edge[distance] = fade(distance + 0.5, size, alpha) }
+    @edge_keys << key
+    @edges << edge
+    edge
+  end
 
   # a quarter disc of the radius in a side x side square, its center at the bottom right
   # @rbs (Integer, Integer) -> Array[Integer]

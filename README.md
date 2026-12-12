@@ -29,7 +29,16 @@ mouse pointer. Double-click an icon or use the start menu.
 | Clock | An analog clock, a calendar, a stopwatch and a timer |
 | Paint | Brush, line, rectangle, ellipse, flood fill, eraser, undo; saves to Files |
 
-Keys for the window manager: Alt+Tab switches windows and Ctrl+W closes one.
+Windows: drag a title bar to the left or right edge of the screen and the window takes that half,
+to the top edge and it fills the screen; drag it away and it has its old size again. The strip at the
+right end of the taskbar hides all windows, and shows them again.
+
+| Key | |
+|-----|---|
+| Alt+Tab | the previous window; keep Alt down and press Tab again to go through all of them (Shift: backwards) |
+| Ctrl+W | closes the window |
+| the logo key, or Ctrl+Esc | the start menu: Up, Down, a letter, Enter, Esc |
+| Ctrl+Alt+D | hides all windows, and shows them again |
 
 ## The live prompt
 
@@ -53,7 +62,9 @@ About 7,300 lines of Ruby, plus generated font data, and about 270 lines of C an
 
 | Files | What they do |
 |-------|--------------|
-| `lib/gfx.rb`, `lib/wm.rb`, `lib/wallpaper.rb` | Drawing, text, the window manager and the wallpaper |
+| `lib/gfx.rb`, `lib/raster*.rb`, `lib/masks.rb`, `lib/font.rb` | Drawing and text: `Canvas` for the apps, the pixel loops in `Raster` |
+| `lib/wm*.rb`, `lib/window.rb`, `lib/damage.rb` | The window manager and compositor |
+| `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, in-memory files, interrupt controller and timer setup |
@@ -75,7 +86,8 @@ statically with musl, as for a normal Linux program. The program then runs in ri
 - A stack overflow hits a guard page. `kernel.c` delivers that as the `SIGSEGV` the runtime
   expects, and the runtime raises `SystemStackError`.
 - The screen is the Bochs/QEMU standard VGA in a 1280 × 720 linear mode. Ruby draws into an
-  Integer array and copies the changed rectangles to video memory.
+  Integer array and copies the changed rectangles to video memory. What is hidden behind a window
+  is not drawn, and the mouse pointer is drawn straight onto the screen, so moving it draws nothing else.
 
 ## Build and run
 

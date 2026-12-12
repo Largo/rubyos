@@ -128,17 +128,43 @@ class Raster
     last_col = (x + w).clamp(0, @w)
     row = y.clamp(0, @h)
     last_row = (y + h).clamp(0, @h)
-    pixels = @px
     while row < last_row
-      i = (row * @w) + first_col
-      stop = (row * @w) + last_col
-      address = lfb + (i * 4)
-      while i < stop
-        HW.hw_poke32(address, pixels[i])
-        i += 1
-        address += 4
-      end
+      start = (row * @w) + first_col
+      present_run(lfb + (start * 4), start, last_col - first_col)
       row += 1
     end
+  end
+
+  # All of this image to the framebuffer of a screen_w x screen_h screen, its
+  # top left at (x, y): for a small image that is not part of the back buffer.
+  # @rbs (Integer, Integer, Integer, Integer, Integer) -> void
+  def present_at(lfb, screen_w, screen_h, x, y)
+    first_col = x < 0 ? 0 - x : 0
+    last_col = x + @w > screen_w ? screen_w - x : @w
+    row = y < 0 ? 0 - y : 0
+    last_row = y + @h > screen_h ? screen_h - y : @h
+    return if last_col <= first_col
+
+    while row < last_row
+      address = lfb + ((((y + row) * screen_w) + x + first_col) * 4)
+      present_run(address, (row * @w) + first_col, last_col - first_col)
+      row += 1
+    end
+  end
+
+  # count pixels from index start to video memory at address. Two pixels go
+  # in one 64-bit store: every store is a call into kernel.c, and this halves
+  # them. The screen ignores the alpha byte, which is left 0.
+  # @rbs (Integer, Integer, Integer) -> void
+  def present_run(address, start, count)
+    pixels = @px
+    i = start
+    last_pair = start + count - 1
+    while i < last_pair
+      HW.hw_poke64(address, ((pixels[i + 1] & 0xFFFFFF) << 32) | (pixels[i] & 0xFFFFFF))
+      i += 2
+      address += 8
+    end
+    HW.hw_poke32(address, pixels[i]) if i < start + count
   end
 end

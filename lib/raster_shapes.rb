@@ -63,17 +63,38 @@ class Raster
   # @rbs (Integer, Integer, Integer, Integer, Integer, Integer, Integer) -> void
   def shadow(x, y, w, h, radius, size, alpha)
     radius = [radius, w / 2, h / 2].min
-    black = 0xFF000000
     corners(x - size, y - size, w + (2 * size), h + (2 * size), radius + size,
-            Masks.shadow_corner(radius, size, alpha), black)
+            Masks.shadow_corner(radius, size, alpha), 0xFF000000)
+    darkness = Masks.shadow_edge(size, alpha)
     distance = 0
     while distance < size
-      darkness = Masks.shadow_edge(distance, size, alpha) << 24
-      fill(x + radius, y - 1 - distance, w - (2 * radius), 1, darkness)
-      fill(x + radius, y + h + distance, w - (2 * radius), 1, darkness)
-      fill(x - 1 - distance, y + radius, 1, h - (2 * radius), darkness)
-      fill(x + w + distance, y + radius, 1, h - (2 * radius), darkness)
+      fill(x + radius, y - 1 - distance, w - (2 * radius), 1, darkness[distance] << 24)
+      fill(x + radius, y + h + distance, w - (2 * radius), 1, darkness[distance] << 24)
       distance += 1
+    end
+    darken_columns(x - size, y + radius, h - (2 * radius), darkness, true)
+    darken_columns(x + w, y + radius, h - (2 * radius), darkness, false)
+  end
+
+  # A shadow beside a straight vertical edge: height rows from (left, top),
+  # as wide as the darkness table, which runs away from the edge. mirrored:
+  # the edge is on the right.
+  # @rbs (Integer, Integer, Integer, Array[Integer], bool) -> void
+  def darken_columns(left, top, height, darkness, mirrored)
+    size = darkness.size
+    first_col = @clip_x0 > left ? @clip_x0 - left : 0
+    last_col = @clip_x1 - left < size ? @clip_x1 - left : size
+    row = @clip_y0 > top ? @clip_y0 : top
+    last_row = @clip_y1 < top + height ? @clip_y1 : top + height
+    pixels = @px
+    while row < last_row
+      dest = (row * @w) + left
+      col = first_col
+      while col < last_col
+        pixels[dest + col] = Gfx.over(pixels[dest + col], 0xFF000000, darkness[mirrored ? size - 1 - col : col])
+        col += 1
+      end
+      row += 1
     end
   end
 

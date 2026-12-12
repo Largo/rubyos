@@ -14,7 +14,9 @@ class KeyEvent
 end
 
 # kind: "down", "up", "move" (no button), "drag" (a button held), "wheel"
-# x, y: in the receiver's coordinates; button: 1 left, 2 right, 3 middle; wheel: -1 up, 1 down
+# x, y: in the receiver's coordinates; button: 1 left, 2 right, 3 middle
+# wheel: -1 up (away from the user), 1 down
+# A "move" to (-1, -1) says that the pointer left the receiver.
 class MouseEvent
   attr_reader :kind, :x, :y, :button, :wheel, :clicks
 
@@ -35,7 +37,8 @@ class Keyboard
   PLAIN = "\0\e1234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ".freeze
   SHIFT = "\0\e!@\#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ".freeze
   EXTENDED = { 0x48 => 'up', 0x50 => 'down', 0x4B => 'left', 0x4D => 'right', 0x47 => 'home', 0x4F => 'end',
-               0x49 => 'pgup', 0x51 => 'pgdn', 0x53 => 'delete', 0x52 => 'insert', 0x1C => 'enter', 0x35 => '/' }.freeze
+               0x49 => 'pgup', 0x51 => 'pgdn', 0x53 => 'delete', 0x52 => 'insert', 0x1C => 'enter', 0x35 => '/',
+               0x5B => 'super', 0x5C => 'super' }.freeze # the keys with the logo, left and right
   FKEYS = { 0x3B => 'f1', 0x3C => 'f2', 0x3D => 'f3', 0x3E => 'f4', 0x3F => 'f5', 0x40 => 'f6',
             0x41 => 'f7', 0x42 => 'f8', 0x43 => 'f9', 0x44 => 'f10', 0x57 => 'f11', 0x58 => 'f12' }.freeze
 
@@ -49,6 +52,9 @@ class Keyboard
     @ext = false
     @fed = []
   end
+
+  # true while an Alt key is down (the window switcher stays up that long)
+  def alt_held? = @alt
 
   # a scancode from elsewhere than the PS/2 port (see HostLink)
   def feed(code)

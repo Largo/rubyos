@@ -2,6 +2,8 @@
 
 Everything on screen is drawn by Ruby: `lib/gfx.rb` (canvas, fonts, theme),
 `lib/wm.rb` (windows, taskbar, start menu), `lib/app.rb` (the app contract).
+`Canvas` takes any number and hands Integers to `Raster` (`lib/raster*.rb`),
+which has the pixel loops.
 Spinel compiles all of it, with `os.rb`, into one C file that becomes the kernel.
 
 ## Rules
@@ -51,13 +53,21 @@ end
 - `draw(canvas)` runs only after `invalidate`. Window size: `width`, `height`.
 - `mouse(event)`: `event.kind` is `down`, `up`, `drag`, `move` or `wheel`;
   `event.x`, `event.y` are client coordinates; `event.clicks` is 2 on a
-  double click; `event.wheel` is ±1. Drags keep coming while the button is held.
+  double click; `event.wheel` is -1 for up (away from the user) and 1 for down.
+  Drags keep coming while the button is held. When the pointer leaves the
+  client area, the app gets one last `move` with `x` and `y` both -1: clear
+  the hover highlight there (an app that looks up what is under `x`, `y`
+  finds nothing and needs no special case).
 - `tick` runs every frame (about 30–60 per second under QEMU); for animation, check
   `Port.ticks` (100 per second) and call `invalidate` when something changed.
 - `resized(width, height)`, `closed`, `open_file(name)` (when opened with a file).
+- `title` may change while the app runs (a file name, a `*` for unsaved): the
+  window manager compares it every frame and redraws the title bar and the
+  taskbar button, without `invalidate`.
 - `write(text)` gets what `puts` prints while `RubyOS.stdout_sink == self`.
-- Esc (with the start menu open), Alt+Tab and Ctrl+W go to the window manager;
-  every other key goes to the focused app.
+- Alt+Tab, Ctrl+W, Ctrl+Alt+D, the logo key and Ctrl+Esc go to the window
+  manager, and so does every key while the start menu is open; every other
+  key goes to the focused app.
 
 ## The system
 

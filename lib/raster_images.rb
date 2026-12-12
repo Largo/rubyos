@@ -24,9 +24,17 @@ class Raster
     end
   end
 
-  # count pixels of source_pixels from index source, copied to ours from dest
+  SLICE_FROM = 24 # runs at least this long are copied as a slice
+
+  # count pixels of source_pixels from index source, copied to ours from dest.
+  # Spinel compiles the slice assignment to two memory copies, which beats a
+  # loop over the pixels except for a short run.
   # @rbs (Array[Integer], Integer, Integer, Integer) -> void
   def copy_from(source_pixels, source, dest, count)
+    if count >= SLICE_FROM
+      @px[dest, count] = source_pixels[source, count]
+      return
+    end
     pixels = @px
     i = 0
     while i < count
@@ -186,7 +194,7 @@ class StretchedRows
     @last_col = last_col
     @lefts = Array.new(width, 0)
     @weights = Array.new(width, 0)
-    width.times do |col|
+    (first_col...last_col).each do |col|
       position = StretchedRows.source_position(col, src.w, width)
       @lefts[col] = position >> 8
       @weights[col] = position & 255

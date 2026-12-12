@@ -170,6 +170,7 @@ long hw_dma(long len){ u64 a=(u64)dma_pool+dma_used; len=(len+4095)&~4095L; if (
 void hw_outw(long p,long v){ __asm__ volatile("outw %w0,%w1"::"a"((uint16_t)v),"Nd"((uint16_t)p)); }
 long hw_inw(long p){ uint16_t v; __asm__ volatile("inw %w1,%w0":"=a"(v):"Nd"((uint16_t)p)); return v; }
 void hw_poke32(long a,long v){ *(volatile u32*)a=v; }
+void hw_poke64(long a,long v){ *(volatile u64*)a=v; } /* two pixels of the screen at once */
 long hw_peek32(long a){ return *(volatile u32*)a; }
 void hw_poke8(long a,long v){ *(volatile u8*)a=v; }
 long hw_peek8(long a){ return *(volatile u8*)a; }

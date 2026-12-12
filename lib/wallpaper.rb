@@ -13,37 +13,65 @@ module Wallpaper
   # the sky and the aurora at low resolution; paint scales it up smoothly
   def self.sky(width, height)
     small = Canvas.new(width, height)
-    height.times do |y|
-      width.times do |x|
-        small.px[(y * width) + x] = sky_color(x.to_f / width, y.to_f / height)
-      end
+    pixels = small.px
+    bell = Bell.new
+    width.times do |x|
+      column = SkyColumn.new(x.to_f / width, bell)
+      height.times { |y| pixels[(y * width) + x] = column.color(y.to_f / height) }
     end
     small
   end
 
-  # across and down run from 0.0 to 1.0 over the screen
-  def self.sky_color(across, down)
-    upper = curtain(down, 0.32 + (0.10 * Math.sin(across * 7.0)) + (0.05 * Math.sin((across * 17.0) + 1.3)), 0.09) *
-            (0.55 + (0.45 * Math.sin((across * 11.0) + 0.6)))
-    lower = curtain(down, 0.50 + (0.08 * Math.sin((across * 5.0) + 2.0)), 0.07) *
-            (0.5 + (0.5 * Math.sin((across * 9.0) + 2.4))) * 0.8
-    glow = ruby_glow(across, down)
-    red = 8 + (30 * down) + (upper * 20 * (1 - across)) + (lower * 200 * across) + (glow * 120)
-    green = 10 + (8 * down) + (upper * 190 * (1 - (across * 0.6))) + (lower * 40)
-    blue = 32 + (40 * down) + (upper * 150) + (lower * 120) + (glow * 40)
-    Gfx.rgb(red.to_i.clamp(0, 255), green.to_i.clamp(0, 255), blue.to_i.clamp(0, 255))
+  # exp(-distance squared) from a table: the sky needs it three times a
+  # pixel, and a call to exp costs far more than a lookup
+  class Bell
+    STEPS = 256 # table entries per 1.0 of distance
+    REACH = 4   # beyond this distance the value is 0
+
+    def initialize
+      @values = Array.new(STEPS * REACH, 0.0)
+      (STEPS * REACH).times do |index|
+        distance = index.to_f / STEPS
+        @values[index] = Math.exp(-distance * distance)
+      end
+    end
+
+    # @rbs (Float) -> Float
+    def at(distance)
+      index = (distance.abs * STEPS).to_i
+      index < STEPS * REACH ? @values[index] : 0.0
+    end
   end
 
-  # brightness of an aurora band centred at height center with the given thickness
-  def self.curtain(down, center, thickness)
-    distance = (down - center) / thickness
-    Math.exp(-distance * distance)
-  end
+  # One column of the sky. Where the two aurora curtains hang and how bright
+  # they are depends only on how far across the screen the column is, so the
+  # sines are taken once per column and not once per pixel.
+  class SkyColumn
+    # the ruby's glow is exp(-(18 dx² + 30 dy²)) around (0.76, 0.52): the square roots of 18 and 30
+    GLOW_ACROSS = 4.2426
+    GLOW_DOWN = 5.4772
 
-  def self.ruby_glow(across, down)
-    dx = across - 0.76
-    dy = down - 0.52
-    Math.exp(-((dx * dx * 18) + (dy * dy * 30)))
+    # across runs from 0.0 to 1.0 over the screen
+    def initialize(across, bell)
+      @across = across
+      @bell = bell
+      @upper_center = 0.32 + (0.10 * Math.sin(across * 7.0)) + (0.05 * Math.sin((across * 17.0) + 1.3))
+      @upper_gain = 0.55 + (0.45 * Math.sin((across * 11.0) + 0.6))
+      @lower_center = 0.50 + (0.08 * Math.sin((across * 5.0) + 2.0))
+      @lower_gain = (0.5 + (0.5 * Math.sin((across * 9.0) + 2.4))) * 0.8
+      @glow_across = bell.at((across - 0.76) * GLOW_ACROSS)
+    end
+
+    # the color at down, which runs from 0.0 to 1.0 from the top
+    def color(down)
+      upper = @bell.at((down - @upper_center) / 0.09) * @upper_gain
+      lower = @bell.at((down - @lower_center) / 0.07) * @lower_gain
+      glow = @glow_across * @bell.at((down - 0.52) * GLOW_DOWN)
+      red = 8 + (30 * down) + (upper * 20 * (1 - @across)) + (lower * 200 * @across) + (glow * 120)
+      green = 10 + (8 * down) + (upper * 190 * (1 - (@across * 0.6))) + (lower * 40)
+      blue = 32 + (40 * down) + (upper * 150) + (lower * 120) + (glow * 40)
+      Gfx.rgb(red.to_i.clamp(0, 255), green.to_i.clamp(0, 255), blue.to_i.clamp(0, 255))
+    end
   end
 
   def self.stars(canvas)
