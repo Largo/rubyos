@@ -88,6 +88,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
+| `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card), Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
 hardware through small functions such as `hw_outb` and `hw_poke32`; drivers are Ruby on top.
@@ -149,20 +150,46 @@ docker run --rm -e BOOT_WAIT=40 -v "$PWD:/os" rubyos-qemu sh /os/drive.sh shot "
 
 ## In the browser
 
-[web/](web/) runs the same kernel in [QEMU Wasm](https://github.com/ktock/qemu-wasm), QEMU compiled to
-WebAssembly. Every x86 instruction is translated inside the browser, so it is many times slower than
-QEMU on a PC: the desktop takes one to three minutes to appear.
+Two ways, both at [largo.github.io/rubyos](https://largo.github.io/rubyos/).
+
+### Compiled to WebAssembly
+
+[wasm/](wasm/) is a second port of RubyOS: the same `os.rb`, `lib/` and `apps/`, compiled by Spinel to C
+and by Emscripten to WebAssembly instead of x86-64. Nothing is emulated, so the desktop is there about a
+second after the download, and apps open at once.
+
+`wasm/web.c` takes the place of `kernel.c` and `boot.S`. It is the machine the Ruby drivers talk to: a
+screen in memory, the hardware clock, the timer chip, a sound card, and "nothing there" for every other
+I/O port. So the drivers find no disk: files are lost when the page is reloaded.
+
+| What a kernel needs | On the PC | In the browser |
+|---------------------|-----------|----------------|
+| Fibers (every task is one) | Spinel switches stacks in assembly | each Fiber is a stack the engine suspends, by JSPI (`wasm/fiber_jspi.c`) |
+| 64-bit Integers (pixels are 0xAARRGGBB) | x86-64 | 64-bit WebAssembly memory |
+| Waiting for the next interrupt | `hlt` | the kernel runs in a worker and sleeps with `Atomics.wait` |
+| Screen and input | the VGA card, PS/2 | the page shares the worker's memory, draws from it and writes events into HostLink's ring |
+| Sound | QEMU's AC97 card | `wasm/sound.c` is an AC97 card as far as `lib/ac97.rb` uses one; the page plays its buffers with WebAudio (`web/sound.js`) |
+| Ctrl+C for a running program | the timer interrupt | the page sets a flag in the shared memory six times a second |
+| Deep recursion | a guard page, then SystemStackError | the interpreter runs on a JSPI stack of its own, whose overflow the caller survives |
+
+It needs a browser with JSPI and 64-bit memory (Chrome 137 or later; other browsers as they get both).
+`wasm/build.sh` builds it with Emscripten 4; then `python3 web/serve.py build-wasm/site 8000`.
+
+### The PC kernel in an emulator
+
+`pc.html` runs the x86-64 kernel itself in [QEMU Wasm](https://github.com/ktock/qemu-wasm), QEMU compiled
+to WebAssembly. Every x86 instruction is translated inside the browser, so it is many times slower: the
+desktop takes about half a minute to appear.
 
 QEMU Wasm has no display, so the page reads the screen straight from the emulated machine's video
 memory. It finds it by a marker that `lib/host_link.rb` writes after the visible screen. Keys and the
 mouse go the other way through a ring buffer in the same place, which the window manager polls; QEMU's
 monitor and serial port proved slow to pass input on in WebAssembly. Sound is off.
 
-The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the kernel, and the page
-(`web/assemble.sh`), and publishes it. Locally, after `web/build-qemu.sh`, serve the output of
-`web/assemble.sh` with the headers `Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`. On GitHub Pages, which can't set headers,
-`coi-serviceworker.js` adds them.
+The `Pages` GitHub workflow builds both, QEMU Wasm (`web/build-qemu.sh`, cached) included, puts the
+pages together (`web/assemble.sh`), and publishes them. The pages need the headers
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which
+`web/serve.py` sends. On GitHub Pages, which can't set headers, `coi-serviceworker.js` adds them.
 
 ## Limits
 
@@ -194,7 +221,9 @@ The `Pages` GitHub workflow builds QEMU Wasm (`web/build-qemu.sh`, cached), the 
 - Settings has no light theme: the apps take their colors from constants in `Theme`. The accent color reaches
   the window manager, buttons and the new apps; the older apps keep ruby red in places.
 - The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
-- It has only been run in QEMU, not on a real machine.
+- In the browser's WebAssembly port, interpreted Ruby can nest about 600 calls deep before SystemStackError,
+  and compiled code that recurses without end stops the kernel: reload the page.
+- It has only been run in QEMU and in the browser, not on a real machine.
 
 ## License
 

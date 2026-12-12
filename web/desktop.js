@@ -1,14 +1,13 @@
-// Boots the RubyOS kernel in QEMU compiled to WebAssembly (QEMU Wasm).
-// The page reads the screen straight from the emulated machine's video memory
-// and writes keyboard and mouse events into a ring there, which HostLink
-// (lib/host_link.rb) describes and the window manager polls. QEMU's own ways
-// in, the monitor and the serial port, are slow to pass input on in QEMU Wasm.
-import initEmscriptenModule from './qemu/out.js';
+// The screen and the input of a RubyOS kernel whose memory the page can see:
+// the PC kernel inside QEMU Wasm (pc.js) or the WebAssembly kernel in its
+// worker (native.js). The page draws the screen straight from that memory
+// and writes keyboard and mouse events into a ring behind it, which HostLink
+// (lib/host_link.rb) describes and the window manager polls.
 
-const WIDTH = 1280;
-const HEIGHT = 720;
+export const WIDTH = 1280;
+export const HEIGHT = 720;
 // HostLink's mailbox after the visible screen, in 32-bit words
-const SIGNATURE = 0x52624F53;
+export const SIGNATURE = 0x52624F53;
 const STAGE = 4;
 const WRITTEN = 5;
 const READ = 6;
@@ -17,8 +16,6 @@ const SLOTS = 256;
 const DESKTOP_UP = 2;
 const KEY = 1;
 const MOUSE = 2;
-const SERIAL = new URLSearchParams(location.search).has('serial'); // ?serial shows the kernel's log
-const ROMS = ['bios-256k.bin', 'vgabios-stdvga.bin', 'kvmvapic.bin', 'linuxboot_dma.bin', 'multiboot_dma.bin'];
 
 const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
@@ -26,31 +23,30 @@ const context = canvas.getContext('2d');
 const image = context.createImageData(WIDTH, HEIGHT);
 const imagePixels = new Uint32Array(image.data.buffer);
 
-function showStatus(text) {
+export function showStatus(text) {
   status.textContent = text;
   status.classList.toggle('hidden', !text);
 }
 
-async function fetchBytes(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+// --- the kernel's memory ---
+
+let memoryBuffer = () => null; // the kernel's memory once it is there
+let locateMailbox = () => -1;  // HostLink's first word in it, counted in 32-bit words; -1 until known
+let afterEvent = () => {};     // called when an event was queued
+let mailbox = -1;
+
+// buffer(): the memory as an ArrayBuffer or SharedArrayBuffer, or null.
+// locate(words): the mailbox's index, or -1 while it is not there yet.
+// notify(words): optional, wakes a kernel that sleeps until there is input.
+export function connect({ buffer, locate, notify }) {
+  memoryBuffer = buffer;
+  locateMailbox = locate;
+  afterEvent = notify ?? afterEvent;
+  requestAnimationFrame(frame);
 }
 
-// --- the console: QEMU's stdio, with the kernel's serial log when ?serial is given ---
-
-const terminal = new Terminal({ rows: 12, cols: 110, fontSize: 12, convertEol: true });
-terminal.open(document.getElementById('console'));
-const { master, slave } = openpty();
-terminal.loadAddon(master);
-
-// --- the mailbox ---
-
-let qemu = null;
-let mailbox = -1; // HostLink's first word in the heap, counted in 32-bit words
-
 function words() {
-  return new Uint32Array(qemu.HEAPU8.buffer);
+  return new Uint32Array(memoryBuffer());
 }
 
 // queues one event for HostLink#poll; drops it if the ring is full
@@ -63,6 +59,7 @@ function sendEvent(head, data) {
   Atomics.store(memory, slot, head);
   Atomics.store(memory, slot + 1, data);
   Atomics.store(memory, mailbox + WRITTEN, (written + 1) >>> 0);
+  afterEvent(memory);
 }
 
 // --- keyboard: KeyboardEvent.code to PS/2 scancode set 1 ---
@@ -211,25 +208,8 @@ canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
 // --- the screen ---
 
-let searchFrom = 0;
-const SEARCH_CHUNK = 16 * 1024 * 1024; // words per animation frame, so the page stays responsive
-
-// looks for HostLink's marker in the next part of the heap; -1 until it is there
-function searchMailbox() {
-  const memory = words();
-  const complement = (SIGNATURE ^ 0xFFFFFFFF) >>> 0;
-  const end = Math.min(searchFrom + SEARCH_CHUNK, memory.length - 4);
-  for (let i = searchFrom; i < end; i += 1) {
-    if (memory[i] === SIGNATURE && memory[i + 1] === complement && memory[i + 2] === WIDTH && memory[i + 3] === HEIGHT) {
-      return i;
-    }
-  }
-  searchFrom = end >= memory.length - 4 ? 0 : end;
-  return -1;
-}
-
 function drawScreen() {
-  const screen = new Uint32Array(qemu.HEAPU8.buffer, (mailbox - (WIDTH * HEIGHT)) * 4, WIDTH * HEIGHT);
+  const screen = new Uint32Array(memoryBuffer(), (mailbox - (WIDTH * HEIGHT)) * 4, WIDTH * HEIGHT);
   for (let i = 0; i < imagePixels.length; i += 1) {
     const pixel = screen[i]; // 0x00RRGGBB; the canvas wants R, G, B, A in memory order
     imagePixels[i] = 0xFF000000 | ((pixel & 0xFF) << 16) | (pixel & 0xFF00) | ((pixel >>> 16) & 0xFF);
@@ -241,8 +221,8 @@ let desktopUp = false;
 window.rubyosDesktopUp = () => desktopUp; // for tests
 
 function frame() {
-  if (qemu && mailbox < 0) {
-    mailbox = searchMailbox();
+  if (memoryBuffer() && mailbox < 0) {
+    mailbox = locateMailbox(words());
     if (mailbox >= 0) showStatus('The kernel is up. Painting the wallpaper and the window chrome, in Ruby…');
   }
   if (mailbox >= 0 && !desktopUp && words()[mailbox + STAGE] === DESKTOP_UP) {
@@ -255,29 +235,3 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-
-// --- boot ---
-
-async function boot() {
-  showStatus('Downloading QEMU (about 45 MB) and the RubyOS kernel…');
-  const [kernel, ...roms] = await Promise.all([fetchBytes('rubyos.elf'), ...ROMS.map((name) => fetchBytes(`rom/${name}`))]);
-  showStatus('Starting the emulator and booting the kernel…');
-  qemu = await initEmscriptenModule({
-    arguments: [
-      '-M', 'pc', '-m', '512M', '-accel', 'tcg,tb-size=500', '-L', '/rom',
-      '-kernel', '/rubyos.elf', '-vga', 'std', '-display', 'none', '-nic', 'none',
-      '-serial', SERIAL ? 'stdio' : 'none', '-monitor', 'none',
-    ],
-    locateFile: (path) => new URL(`qemu/${path}`, location.href).href,
-    mainScriptUrlOrBlob: new URL('qemu/out.js', location.href).href,
-    pty: slave,
-    preRun: [(module) => {
-      module.FS.mkdir('/rom');
-      ROMS.forEach((name, i) => module.FS.writeFile(`/rom/${name}`, roms[i]));
-      module.FS.writeFile('/rubyos.elf', kernel);
-    }],
-  });
-}
-
-requestAnimationFrame(frame);
-boot().catch((error) => showStatus(`Could not start: ${error.message}`));

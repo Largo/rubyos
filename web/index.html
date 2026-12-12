@@ -4,34 +4,34 @@
 <meta charset="utf-8">
 <title>RubyOS in the browser</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="An x86-64 operating system written in Ruby, booting in QEMU compiled to WebAssembly.">
-<link rel="stylesheet" href="vendor/xterm.css">
+<meta name="description" content="An operating system written in Ruby, compiled to WebAssembly: a desktop, a Ruby editor, a music player and more.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <header>
     <h1>RubyOS</h1>
-    <p>An x86-64 operating system written in Ruby, with a desktop, a Ruby editor (F5 runs), a music player
-      and more. The kernel below is the same one that boots in QEMU on a PC. Here it runs in
-      <a href="https://github.com/ktock/qemu-wasm">QEMU compiled to WebAssembly</a>.</p>
+    <p>An operating system written in Ruby, with a desktop, a Ruby editor (F5 runs), games and more.
+      On a PC its kernel boots on x86-64. Here the same Ruby is compiled to WebAssembly and runs in
+      your browser directly, with no emulator in between.</p>
   </header>
   <div id="stage">
     <canvas id="screen" width="1280" height="720" tabindex="0"></canvas>
     <div id="status">Loading…</div>
   </div>
   <p class="hint">Click the screen, then use the mouse and keyboard. Double-click an icon to open an app.</p>
-  <h2>Please be patient</h2>
-  <p>Every x86 instruction is translated by an emulator that itself runs in your browser, so
-    everything is many times slower than on a PC: the desktop takes one to three minutes to appear,
-    and opening an app can take several seconds. A fast computer helps. There is no sound here.</p>
+  <h2>What is different from the PC</h2>
+  <p>The window manager, the apps, the drivers, the scheduler and the live Ruby prompt are the same
+    code. The drivers find a screen, a clock and a sound card, but no disk, so files are lost when
+    you reload the page. It needs a recent browser: Ruby's Fibers switch stacks with JSPI, and
+    integers are 64 bits wide thanks to 64-bit memory.</p>
+  <p>The PC kernel itself also runs in the browser, slowly, inside an emulator:
+    <a href="pc.html">RubyOS in QEMU Wasm</a>.</p>
   <p>Source, and how to run it in QEMU on your computer:
     <a href="https://github.com/Largo/rubyos">github.com/Largo/rubyos</a>.</p>
-  <details><summary>Console</summary><div id="console"></div></details>
+  <details><summary>Kernel log</summary><pre id="log"></pre></details>
 </main>
 <script src="coi-serviceworker.js"></script>
-<script src="vendor/xterm.js"></script>
-<script src="vendor/xterm-pty.js"></script>
-<script type="module" src="main.js"></script>
+<script type="module" src="native.js"></script>
 </body>
 </html>
