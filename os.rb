@@ -22,6 +22,7 @@ require_relative 'lib/net/http'
 require_relative 'lib/app'
 require_relative 'lib/clipboard'
 require_relative 'lib/ui'
+require_relative 'lib/live'
 require_relative 'lib/wallpaper'
 require_relative 'lib/host_link'
 require_relative 'lib/wm'
@@ -47,16 +48,23 @@ module RubyOS
     @sink = app
   end
 
-  def self.app_names = Apps::NAMES
+  # the compiled apps, then the live apps the user installed
+  def self.app_names = InstalledApps.names
 
   # one instance of each app, for its icon and title
   def self.sample(name)
     @samples ||= {}
-    @samples[name] ||= Apps.make(name)
+    @samples[name] ||= InstalledApps.make(name)
+  end
+
+  # an installed app changed: its icon is made anew
+  def self.forget_sample(name)
+    @samples ||= {}
+    @samples.delete(name)
   end
 
   def self.launch(name)
-    app = Apps.make(name)
+    app = InstalledApps.make(name)
     if app
       @wm.open(app)
     else

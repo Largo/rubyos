@@ -20,6 +20,10 @@ require_relative 'weather_icon'
 require_relative 'weather'
 require_relative 'settings'
 require_relative 'about'
+require_relative 'installed_apps'
+require_relative 'live_examples'
+require_relative 'code_live'
+require_relative 'terminal_live'
 
 module Apps
   # "System Monitor", not "Monitor": Spinel takes the bare name for Ruby's Monitor class

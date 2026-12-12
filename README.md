@@ -20,8 +20,8 @@ mouse pointer. Double-click an icon or use the start menu.
 
 | App | What it does |
 |-----|--------------|
-| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network |
-| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error |
+| Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `install FILE` puts a live app into the start menu, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network |
+| Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error; a file with an app in it gets a window ([Live apps](#live-apps)) |
 | Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
 | Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
 | Calculator | With operator precedence, parentheses and percent as on a pocket calculator (200 + 10 % = 220), by its own parser; a history of results to use again |
@@ -73,6 +73,38 @@ spawn("count") { 3.times { |i| pause 1; puts "tick #{i}" } }  # a task for the c
 `exit` goes back to the shell. An exception, even from endless recursion, ends the line or the
 task and not the system.
 
+## Live apps
+
+The apps of the table above are compiled into the kernel. An app can also be a file. Open
+`scribble.rb` in Code (`edit scribble.rb` in the Terminal, or the Open button) and press **F5**:
+
+```ruby
+class Scribble < App
+  def title = 'Scribble'
+  def draw(canvas)
+    canvas.clear(Theme::WINDOW)
+    @strokes.each { |stroke| draw_stroke(canvas, stroke) }
+  end
+  # ...
+end
+```
+
+It opens as a window like any other: the compiled window manager moves and composes it, the compiled
+`Canvas` draws its lines, and the interpreter runs the class, which did not exist when the kernel was
+compiled. Change the file and press F5 again, and the open window goes on with the new code.
+`install scribble.rb` in the Terminal puts it into the start menu and onto the desktop, where it
+stays after a reboot. It is the contract of the compiled apps ([docs/APPS.md](docs/APPS.md)), so a file
+that has grown up can be moved to `apps/` and compiled.
+
+A **sketch** is shorter still: a file with only `def draw(canvas, time)`, like `orbits.rb`. F5 puts Code
+on the left half of the screen and the sketch beside it, drawn about 30 times a second, and from then
+on the drawing follows the text: stop typing for a moment and it changes. A mistake does not stop it.
+The last version that worked keeps moving, and the error is shown in a strip under it and in Code.
+
+How it works: `lib/live.rb` has a compiled `LiveApp` that owns the window and passes every event
+on with `Fluxpinel.call(object, 'draw', [canvas])`, the interpreter's call into an object of a script. The
+canvas is not copied on the way, because both sides live on one heap. Limits are [below](#limits).
+
 ## What is Ruby and what isn't
 
 About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
@@ -88,6 +120,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
+| `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 | `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
@@ -215,6 +248,12 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - Ruby libraries that need C, such as `set`, `json` and `date`, do not load at the prompt, because
   this build of Fluxpinel has no FFI.
 - You cannot replace a compiled method from the prompt: compiled code calls it directly.
+- Live apps are interpreted: some hundred drawing calls per frame are fine, a loop over every pixel
+  is not. While a method of one runs, nothing else does; Ctrl+C stops it after half a second. Their
+  file is evaluated inside `module Live`, because a script cannot derive from a compiled class: the
+  class line must read `class Name < App`, and of the kernel's constants only `Theme`'s colors and `Gfx`'s
+  fonts are there. F5 makes a new object, so what the app held is gone. An installed app whose file
+  no longer loads is left out of the start menu; its name there changes only at `install` or at boot.
 - Windows are drawn whole while they are dragged or resized: under CPU emulation that is some
   tens of milliseconds a step for a large window. A full-screen redraw takes about 0.1 s.
 - Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them

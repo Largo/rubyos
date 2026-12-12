@@ -335,10 +335,13 @@ class Code < App
       @run_ready = false
       run_buffer
     end
+    tick_live
     tick_blink
   end
 
   def run_buffer
+    return run_live_buffer if LiveCode.live?(@buffer.text)
+
     @output.clear
     @output.columns = [(width - (2 * MARGIN)) / @char_w, 20].max
     @error_line = -1

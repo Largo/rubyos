@@ -135,6 +135,7 @@ class FileStore
 
   def create_default_files
     DEFAULT_FILES.each { |name, text| self[name] = text.dup }
+    LiveExamples::FILES.each { |name, text| self[name] = text.dup }
   end
 
   def load_from_disk
