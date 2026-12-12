@@ -70,6 +70,8 @@ class Voice
     @sustain = LEVEL_MAX * instrument.sustain_percent / 100
     @decay_step = [(LEVEL_MAX - @sustain) / samples_for(instrument.decay_ms, sample_rate), 1].max
     @release_step = [LEVEL_MAX / samples_for(instrument.release_ms, sample_rate), 1].max
+    @attack_samples = LEVEL_MAX / [@attack_step, 1].max
+    @decay_samples = (LEVEL_MAX - @sustain) / @decay_step
     @phase = 0
     @increment = 0
     @level = 0
@@ -79,6 +81,23 @@ class Voice
   def note_on(increment)
     @increment = increment
     @stage = ATTACK
+  end
+
+  # A note that began samples ago, as it sounds now: after a seek or a
+  # pause the note goes on, instead of starting again from its attack.
+  def note_resumed(increment, samples)
+    @increment = increment
+    @phase = (increment * samples) & 0xFFFFFF
+    if samples < @attack_samples
+      @level = samples * @attack_step
+      @stage = ATTACK
+    elsif samples < @attack_samples + @decay_samples
+      @level = LEVEL_MAX - ((samples - @attack_samples) * @decay_step)
+      @stage = DECAY
+    else
+      @level = @sustain
+      @stage = SUSTAIN
+    end
   end
 
   def note_off
@@ -234,7 +253,7 @@ class PartPlayer
     if note == Part::REST || offset >= gate
       @until_gate_off = NEVER
     else
-      @voice.note_on(@increments[note])
+      offset == 0 ? @voice.note_on(@increments[note]) : @voice.note_resumed(@increments[note], offset)
       @until_gate_off = gate - offset
     end
   end

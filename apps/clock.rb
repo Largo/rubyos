@@ -1,13 +1,21 @@
-# Clock: an analog clock with the date and a calendar, a stopwatch and a
-# countdown timer. The hardware clock (RTC) keeps UTC.
+# Clock: an analog clock with the date and a calendar, a stopwatch, a
+# countdown timer and an alarm. The hardware clock (RTC) keeps UTC.
+# Each view lays itself out by the size of the window: the calendar, the
+# dial and the timer's ring go when there is no room for them.
 class ClockApp < App
-  VIEWS = %w[Clock Stopwatch Timer].freeze
+  VIEWS = %w[Clock Stopwatch Timer Alarm].freeze
+  CLOCK = 0
+  STOPWATCH = 1
+  TIMER = 2
+  ALARM = 3
   WEEKDAYS = %w[Sunday Monday Tuesday Wednesday Thursday Friday Saturday].freeze
   MONTHS = %w[January February March April May June July August September October November December].freeze
   MARGIN = 16
   SEGMENT_W = 116
   SEGMENT_H = 32
+  CONTENT_TOP = MARGIN + SEGMENT_H + 16
   FACE_SIZE = 300
+  MIN_FACE_SIZE = 120
   CALENDAR_CELL_W = 38
   CALENDAR_CELL_H = 28
   CLOCK_VIEW_W = FACE_SIZE + 32 + (7 * CALENDAR_CELL_W) # the face, a gap and the calendar
@@ -15,31 +23,28 @@ class ClockApp < App
   BUTTON_H = 40
   RING_RADIUS = 118
   RING_WIDTH = 10
-  TIMER_STEP = 60 * 100 # a minute in Port.ticks
+  RING_TOP = CONTENT_TOP + 40
+  PRESET_MINUTES = [1, 3, 5, 10, 25].freeze
+  PRESET_W = 64
   LENGTH_BUTTONS = ['– 1 min', '+ 1 min'].freeze
+  ALARM_BUTTONS = ['– 1 h', '+ 1 h', '– 1 min', '+ 1 min'].freeze
 
   def title = 'Clock'
   def icon_glyph = '○'
   def icon_color = 0xFFF59E0B
-  def initial_size = [630, 404]
+  def initial_size = [630, 420]
 
   def initialize
     super
-    @view = 0
+    @view = CLOCK
     @hover = ''
     @face = nil
     @ring = nil
     @second = -1
     @read_at = 0
-    @stopwatch_started = 0 # Port.ticks when it last started
-    @stopwatch_banked = 0  # ticks counted before that
-    @stopwatch_running = false
-    @laps = []
-    @timer_length = 5 * TIMER_STEP
-    @timer_left = @timer_length
-    @timer_deadline = 0
-    @timer_running = false
-    @timer_task = 0
+    @stopwatch = Stopwatch.new
+    @timer = Countdown.new
+    @alarm = Alarm.new
     @shown_count = -1
   end
 
@@ -48,9 +53,10 @@ class ClockApp < App
   def tick
     now = Port.ticks
     case @view
-    when 0 then tick_clock(now)
-    when 1 then tick_stopwatch(now)
-    else tick_timer(now)
+    when CLOCK then tick_clock(now)
+    when STOPWATCH then tick_stopwatch
+    when TIMER then tick_timer(now)
+    else tick_alarm(now)
     end
   end
 
@@ -67,33 +73,32 @@ class ClockApp < App
   end
 
   # twenty updates a second while it runs
-  def tick_stopwatch(_now)
-    return unless @stopwatch_running
+  def tick_stopwatch
+    return unless @stopwatch.running?
 
-    shown = stopwatch_ticks / 5
-    return if shown == @shown_count
-
-    @shown_count = shown
-    invalidate
+    show_count(@stopwatch.ticks / 5)
   end
 
   def tick_timer(now)
-    return unless @timer_running
-    return timer_finished if now >= @timer_deadline
-
-    seconds_left = timer_seconds_left(now)
-    return if seconds_left == @shown_count
-
-    @shown_count = seconds_left
-    invalidate
+    @timer.finish if @timer.running? && now >= @timer.deadline # when its task was ended
+    show_count(@timer.running? ? @timer.seconds_left(now) : -2)
   end
 
-  def stopwatch_ticks = @stopwatch_banked + (@stopwatch_running ? Port.ticks - @stopwatch_started : 0)
+  # the alarm view tells how long until it rings: a look every second is enough
+  def tick_alarm(now)
+    return if now < @read_at
 
-  def timer_ticks_left(now) = @timer_running ? [@timer_deadline - now, 0].max : @timer_left
+    @read_at = now + 100
+    show_count(@alarm.on? ? @alarm.minutes_left : -2)
+  end
 
-  # rounded up: the display shows 0:00 only when the time is over
-  def timer_seconds_left(now) = (timer_ticks_left(now) + 99) / 100
+  # draws again when the figure a view shows is another one
+  def show_count(count)
+    return if count == @shown_count
+
+    @shown_count = count
+    invalidate
+  end
 
   # ---- drawing ----
 
@@ -101,62 +106,104 @@ class ClockApp < App
     canvas.clear(Theme::WINDOW)
     draw_segments(canvas)
     case @view
-    when 0 then draw_clock(canvas)
-    when 1 then draw_stopwatch(canvas)
-    else draw_timer(canvas)
+    when CLOCK then draw_clock(canvas)
+    when STOPWATCH then draw_stopwatch(canvas)
+    when TIMER then draw_timer(canvas)
+    else draw_alarm(canvas)
     end
+    buttons.each { |label, x, y, w| draw_button(canvas, label, x, y, w) }
   end
 
-  def segments_x = (width - (VIEWS.size * SEGMENT_W)) / 2
+  def segment_w = [(width - (2 * MARGIN)) / VIEWS.size, SEGMENT_W].min
+  def segments_x = (width - (VIEWS.size * segment_w)) / 2
 
   def draw_segments(canvas)
     x = segments_x
-    canvas.rrect(x - 3, MARGIN - 3, (VIEWS.size * SEGMENT_W) + 6, SEGMENT_H + 6, 10, Theme::FIELD)
+    canvas.rrect(x - 3, MARGIN - 3, (VIEWS.size * segment_w) + 6, SEGMENT_H + 6, 10, Theme::FIELD)
     VIEWS.each_with_index do |name, index|
-      left = x + (index * SEGMENT_W)
+      left = x + (index * segment_w)
       if index == @view
-        canvas.rrect(left, MARGIN, SEGMENT_W, SEGMENT_H, 8, Theme::PANEL)
+        canvas.rrect(left, MARGIN, segment_w, SEGMENT_H, 8, Theme::PANEL)
       elsif @hover == name
-        canvas.rrect(left, MARGIN, SEGMENT_W, SEGMENT_H, 8, 0x10FFFFFF)
+        canvas.rrect(left, MARGIN, segment_w, SEGMENT_H, 8, 0x10FFFFFF)
       end
-      color = index == @view ? Theme::TEXT : Theme::DIM
-      canvas.text_center(left, MARGIN, SEGMENT_W, SEGMENT_H, name, color, index == @view ? Gfx::BOLD : Gfx::UI)
+      font = index == @view ? Gfx::BOLD : Gfx::UI
+      label = UI.ellipsis(canvas, name, segment_w - 8, font)
+      canvas.text_center(left, MARGIN, segment_w, SEGMENT_H, label, index == @view ? Theme::TEXT : Theme::DIM, font)
     end
+  end
+
+  # a button of a view; the ones that can't be used now are dimmed
+  def draw_button(canvas, label, x, y, w)
+    text = UI.ellipsis(canvas, label, w - 8)
+    return UI.disabled_button(canvas, x, y, w, BUTTON_H, text) if disabled?(label)
+
+    canvas.button(x, y, w, BUTTON_H, text, hot: @hover == label, primary: primary?(label))
+  end
+
+  # the length can't change while the timer runs
+  def disabled?(label)
+    @view == TIMER && @timer.running? && (LENGTH_BUTTONS.include?(label) || label.end_with?(' m'))
+  end
+
+  def primary?(label)
+    ['Start', 'Stop', 'Resume', 'Pause', 'Turn on', 'Turn off'].include?(label)
+  end
+
+  # big figures, centered, in the largest font that fits the window
+  def draw_figures(canvas, y, text)
+    font = canvas.text_w(text, Gfx::HUGE) <= width - (2 * MARGIN) ? Gfx::HUGE : Gfx::TITLE
+    canvas.text_center(0, y, width, 70, text, Theme::TEXT, font)
   end
 
   # ---- the clock view ----
 
-  def face_left = [(width - CLOCK_VIEW_W) / 2, MARGIN].max
-  def face_top = MARGIN + SEGMENT_H + 32
+  # the dial beside the calendar; in a smaller window the dial alone, as
+  # large as fits; in a very small one only the time
+  def side_by_side? = width >= CLOCK_VIEW_W + (2 * MARGIN) && height >= CONTENT_TOP + FACE_SIZE + MARGIN
+  def face_size = side_by_side? ? FACE_SIZE : [width - (2 * MARGIN), height - CONTENT_TOP - 76, FACE_SIZE].min
+  def face_left = side_by_side? ? (width - CLOCK_VIEW_W) / 2 : (width - face_size) / 2
 
   def draw_clock(canvas)
     hour = Clock.hour
     minute = Clock.minute
     second = Clock.second
-    @face ||= ClockFace.render(FACE_SIZE)
-    canvas.draw(@face, face_left, face_top)
-    draw_hands(canvas, hour, minute, second)
+    size = face_size
+    return draw_figures(canvas, CONTENT_TOP, format('%02d:%02d:%02d', hour, minute, second)) if size < MIN_FACE_SIZE
+
+    @face = ClockFace.render(size) if @face.nil? || @face.w != size
+    canvas.draw(@face, face_left, CONTENT_TOP)
+    draw_hands(canvas, size, hour, minute, second)
+    return draw_time_below(canvas, CONTENT_TOP + size + 4, hour, minute, second) unless side_by_side?
+
     draw_digital(canvas, hour, minute, second)
-    draw_calendar(canvas, face_left + FACE_SIZE + 32, face_top + 104)
+    draw_calendar(canvas, face_left + FACE_SIZE + 32, CONTENT_TOP + 104)
   end
 
-  def draw_hands(canvas, hour, minute, second)
-    center_x = face_left + (FACE_SIZE / 2.0)
-    center_y = face_top + (FACE_SIZE / 2.0)
-    radius = FACE_SIZE / 2.0
+  def draw_hands(canvas, size, hour, minute, second)
+    center_x = face_left + (size / 2.0)
+    center_y = CONTENT_TOP + (size / 2.0)
+    radius = size / 2.0
+    thickness = size / 300.0
     hour_angle = ((hour % 12) * 30.0) + (minute * 0.5)
     minute_angle = (minute * 6.0) + (second * 0.1)
-    second_angle = second * 6.0
-    ClockFace.hand(canvas, center_x, center_y, hour_angle, radius * 0.5, 10.0, 7.0, Theme::TEXT)
-    ClockFace.hand(canvas, center_x, center_y, minute_angle, radius * 0.74, 12.0, 4.5, Theme::TEXT)
-    ClockFace.hand(canvas, center_x, center_y, second_angle, radius * 0.82, 22.0, 1.8, Theme::ACCENT)
+    ClockFace.hand(canvas, center_x, center_y, hour_angle, radius * 0.5, 10.0, 7.0 * thickness, Theme::TEXT)
+    ClockFace.hand(canvas, center_x, center_y, minute_angle, radius * 0.74, 12.0, 4.5 * thickness, Theme::TEXT)
+    ClockFace.hand(canvas, center_x, center_y, second * 6.0, radius * 0.82, 22.0 * thickness, 1.8, Theme::ACCENT)
     canvas.circle(center_x.to_i, center_y.to_i, 6, Theme::ACCENT)
     canvas.circle(center_x.to_i, center_y.to_i, 2, Theme::WINDOW)
   end
 
+  def draw_time_below(canvas, y, hour, minute, second)
+    time = format('%02d:%02d:%02d UTC', hour, minute, second)
+    canvas.text_center(0, y, width, 30, time, Theme::TEXT, Gfx::TITLE)
+    date = UI.ellipsis(canvas, date_text, width - (2 * MARGIN))
+    canvas.text_center(0, y + 32, width, 20, date, Theme::DIM, Gfx::UI)
+  end
+
   def draw_digital(canvas, hour, minute, second)
     x = face_left + FACE_SIZE + 32
-    y = face_top - 4
+    y = CONTENT_TOP - 4
     after = canvas.text(x, y, format('%02d:%02d', hour, minute), Theme::TEXT, Gfx::HUGE)
     after = canvas.text(after + 4, y + 26, format('%02d', second), Theme::DIM, Gfx::TITLE)
     canvas.text(after + 8, y + 34, 'UTC', Theme::FAINT, Gfx::SMALL)
@@ -195,36 +242,46 @@ class ClockApp < App
     canvas.text_center(x, y, CALENDAR_CELL_W, CALENDAR_CELL_H, day.to_s, color, today ? Gfx::BOLD : Gfx::UI)
   end
 
+  # ---- the buttons of the views: [label, x, y, width] ----
+
+  def buttons
+    case @view
+    when STOPWATCH then button_row([@stopwatch.side_label, @stopwatch.toggle_label], figures_y + 92, BUTTON_W)
+    when TIMER then timer_buttons
+    when ALARM then alarm_buttons
+    else []
+    end
+  end
+
+  # the labels as a centered row of buttons, narrower than wide when the window is
+  def button_row(labels, y, wide)
+    button_w = [wide, ((width - (2 * MARGIN) + 12) / labels.size) - 12].min
+    x = (width - (labels.size * (button_w + 12)) + 12) / 2
+    row = []
+    labels.each_with_index { |label, index| row << [label, x + (index * (button_w + 12)), y, button_w] }
+    row
+  end
+
+  def figures_y = CONTENT_TOP + 8
+
   # ---- the stopwatch view ----
 
-  def stopwatch_text(ticks)
-    format('%02d:%02d.%02d', ticks / 6000, (ticks / 100) % 60, ticks % 100)
-  end
-
   def draw_stopwatch(canvas)
-    elapsed = stopwatch_ticks
-    canvas.text_center(0, 88, width, 70, stopwatch_text(elapsed), Theme::TEXT, Gfx::HUGE)
-    left_label = @stopwatch_running ? 'Lap' : 'Reset'
-    right_label = @stopwatch_running ? 'Stop' : 'Start'
-    left_x, right_x = button_pair_x
-    canvas.button(left_x, 180, BUTTON_W, BUTTON_H, left_label, hot: @hover == left_label)
-    canvas.button(right_x, 180, BUTTON_W, BUTTON_H, right_label, hot: @hover == right_label, primary: true)
-    draw_laps(canvas, elapsed)
+    elapsed = @stopwatch.ticks
+    draw_figures(canvas, figures_y, Stopwatch.text(elapsed))
+    draw_laps(canvas, elapsed, figures_y + 152)
   end
 
-  def button_pair_x = [(width / 2) - BUTTON_W - 8, (width / 2) + 8]
+  def draw_laps(canvas, elapsed, top)
+    list_w = [360, width - (2 * MARGIN)].min
+    list_h = height - top - MARGIN
+    return if list_h < 44
 
-  def draw_laps(canvas, elapsed)
-    top = 240
-    list_w = 360
     x = (width - list_w) / 2
-    canvas.rrect(x, top, list_w, height - top - MARGIN, 10, Theme::PANEL)
-    if @laps.empty?
-      canvas.text_center(x, top, list_w, 44, 'Laps appear here', Theme::FAINT, Gfx::UI)
-      return
-    end
-    rows = laps_with_current(elapsed)
-    rows.each_with_index do |(number, lap, total), row|
+    canvas.rrect(x, top, list_w, list_h, 10, Theme::PANEL)
+    return canvas.text_center(x, top, list_w, 44, 'Laps appear here', Theme::FAINT, Gfx::UI) if @stopwatch.laps.empty?
+
+    @stopwatch.lap_rows(elapsed).each_with_index do |(number, lap, total), row|
       row_y = top + 10 + (row * 26)
       break if row_y + 26 > height - MARGIN
 
@@ -232,72 +289,53 @@ class ClockApp < App
     end
   end
 
-  # the running lap first, then the finished ones, newest first: [number, lap ticks, total ticks]
-  def laps_with_current(elapsed)
-    rows = [[@laps.size + 1, elapsed - @laps[-1], elapsed]]
-    index = @laps.size - 1
-    while index >= 0
-      previous = index > 0 ? @laps[index - 1] : 0
-      rows << [index + 1, @laps[index] - previous, @laps[index]]
-      index -= 1
-    end
-    rows
-  end
-
   def draw_lap(canvas, x, y, list_w, number, lap, total)
     canvas.text(x + 16, y, "Lap #{number}", Theme::DIM, Gfx::UI)
-    canvas.text(x + 120, y, stopwatch_text(lap), Theme::TEXT, Gfx::MONO)
-    total_text = stopwatch_text(total)
-    canvas.text(x + list_w - 16 - canvas.text_w(total_text, Gfx::MONO), y, total_text, Theme::FAINT, Gfx::MONO)
+    canvas.text(x + 100, y, Stopwatch.text(lap), Theme::TEXT, Gfx::MONO)
+    total_text = Stopwatch.text(total)
+    total_x = x + list_w - 16 - canvas.text_w(total_text, Gfx::MONO)
+    canvas.text(total_x, y, total_text, Theme::FAINT, Gfx::MONO) if total_x > x + 190
   end
 
   # ---- the timer view ----
 
-  def ring_center = [width / 2, 82 + RING_RADIUS]
+  # the ring needs room; without it the figures stand alone
+  def ring_shown? = height >= RING_TOP + (2 * RING_RADIUS) + BUTTON_H + 38 && width >= (2 * RING_RADIUS) + 40
+  def timer_buttons_y = ring_shown? ? RING_TOP + (2 * RING_RADIUS) + 22 : RING_TOP + 100
 
   def draw_timer(canvas)
     now = Port.ticks
-    left = timer_ticks_left(now)
-    center_x, center_y = ring_center
-    @ring ||= TimerRing.new(RING_RADIUS, RING_WIDTH)
-    @ring.draw(canvas, center_x, center_y, left.to_f / @timer_length, Theme::ACCENT)
-    seconds = timer_seconds_left(now)
-    canvas.text_center(center_x - 100, center_y - 44, 200, 70, format('%d:%02d', seconds / 60, seconds % 60),
-                       Theme::TEXT, Gfx::HUGE)
-    total = @timer_length / 100
-    canvas.text_center(center_x - 100, center_y + 26, 200, 20, format('of %d:%02d', total / 60, total % 60),
-                       Theme::DIM, Gfx::UI)
-    timer_buttons.each { |label, x| draw_timer_button(canvas, label, x) }
-  end
-
-  # the length can't change while the timer runs: those buttons are dimmed then
-  def draw_timer_button(canvas, label, x)
-    w = BUTTON_W - 24
-    y = timer_buttons_y
-    if @timer_running && LENGTH_BUTTONS.include?(label)
-      canvas.rrect_line(x, y, w, BUTTON_H, 7, Theme::BORDER)
-      canvas.text_center(x, y, w, BUTTON_H, label, Theme::FAINT, Gfx::UI)
-    else
-      canvas.button(x, y, w, BUTTON_H, label, hot: @hover == label, primary: label == timer_toggle_label)
+    seconds = @timer.seconds_left(now)
+    figures = format('%d:%02d', seconds / 60, seconds % 60)
+    total = @timer.length / 100
+    of_total = format('of %d:%02d', total / 60, total % 60)
+    center_y = RING_TOP + (ring_shown? ? RING_RADIUS : 40)
+    if ring_shown?
+      @ring ||= TimerRing.new(RING_RADIUS, RING_WIDTH)
+      @ring.draw(canvas, width / 2, center_y, @timer.ticks_left(now).to_f / @timer.length, Theme::ACCENT)
     end
+    draw_figures(canvas, center_y - 44, figures)
+    canvas.text_center(0, center_y + 26, width, 20, of_total, Theme::DIM, Gfx::UI)
   end
 
-  def timer_toggle_label
-    return 'Pause' if @timer_running
-
-    @timer_left == @timer_length ? 'Start' : 'Resume'
-  end
-
-  def timer_buttons_y = 82 + (2 * RING_RADIUS) + 22
-
-  # [label, x] of the buttons under the ring
+  # the usual lengths in a row above, then: shorter, start, longer, reset
   def timer_buttons
-    labels = [LENGTH_BUTTONS[0], timer_toggle_label, LENGTH_BUTTONS[1], 'Reset']
-    step = BUTTON_W - 24 + 12
-    x = (width - (labels.size * step) + 12) / 2
-    buttons = []
-    labels.each_with_index { |label, index| buttons << [label, x + (index * step)] }
-    buttons
+    presets = width >= 400 ? button_row(PRESET_MINUTES.map { |minutes| "#{minutes} m" }, CONTENT_TOP - 8, PRESET_W) : []
+    labels = [LENGTH_BUTTONS[0], @timer.toggle_label, LENGTH_BUTTONS[1], 'Reset']
+    presets + button_row(labels, timer_buttons_y, BUTTON_W - 24)
+  end
+
+  # ---- the alarm view ----
+
+  def draw_alarm(canvas)
+    draw_figures(canvas, figures_y, format('%02d:%02d', @alarm.hour, @alarm.minute))
+    state = @alarm.on? ? "On: rings in #{@alarm.time_left_text}" : 'Off'
+    canvas.text_center(0, figures_y + 70, width, 20, "#{state}  •  UTC, as the clock", Theme::DIM, Gfx::UI)
+  end
+
+  def alarm_buttons
+    button_row(ALARM_BUTTONS, figures_y + 104, BUTTON_W - 24) +
+      button_row([@alarm.on? ? 'Turn off' : 'Turn on'], figures_y + 156, BUTTON_W)
   end
 
   # ---- input ----
@@ -305,6 +343,7 @@ class ClockApp < App
   def mouse(event)
     case event.kind
     when 'move' then hover(label_at(event.x, event.y))
+    when 'leave' then hover('')
     when 'down' then press(label_at(event.x, event.y))
     end
   end
@@ -319,138 +358,282 @@ class ClockApp < App
   # the name of the segment or button under (x, y), or ''
   def label_at(x, y)
     if y >= MARGIN && y < MARGIN + SEGMENT_H && x >= segments_x
-      index = (x - segments_x) / SEGMENT_W
+      index = (x - segments_x) / segment_w
       return VIEWS[index] if index < VIEWS.size
     end
-    return stopwatch_label_at(x, y) if @view == 1
-    return timer_label_at(x, y) if @view == 2
-
+    buttons.each { |label, left, top, w| return label if UI.inside?([left, top, w, BUTTON_H], x, y) }
     ''
-  end
-
-  def stopwatch_label_at(x, y)
-    return '' unless y >= 180 && y < 180 + BUTTON_H
-
-    left_x, right_x = button_pair_x
-    return (@stopwatch_running ? 'Lap' : 'Reset') if x >= left_x && x < left_x + BUTTON_W
-    return (@stopwatch_running ? 'Stop' : 'Start') if x >= right_x && x < right_x + BUTTON_W
-
-    ''
-  end
-
-  def timer_label_at(x, y)
-    return '' unless y >= timer_buttons_y && y < timer_buttons_y + BUTTON_H
-
-    found = timer_buttons.find { |_label, left| x >= left && x < left + BUTTON_W - 24 }
-    found ? found[0] : ''
   end
 
   def press(label)
     index = VIEWS.index(label)
     if index
       show_view(index)
-    else
+    elsif !label.empty? && !disabled?(label)
       press_button(label)
     end
     invalidate
   end
 
   def press_button(label)
+    case @view
+    when STOPWATCH then @stopwatch.press(label)
+    when TIMER then press_timer_button(label)
+    when ALARM then press_alarm_button(label)
+    end
+  end
+
+  def press_timer_button(label)
     case label
-    when 'Start', 'Resume' then @view == 1 ? start_stopwatch : start_timer
-    when 'Stop' then stop_stopwatch
-    when 'Lap' then @laps << stopwatch_ticks
-    when 'Reset' then @view == 1 ? reset_stopwatch : reset_timer
-    when 'Pause' then pause_timer
-    when '– 1 min' then change_timer(-TIMER_STEP)
-    when '+ 1 min' then change_timer(TIMER_STEP)
+    when 'Start', 'Resume' then @timer.start
+    when 'Pause' then @timer.pause
+    when 'Reset' then @timer.reset
+    when '– 1 min' then @timer.change(-Countdown::MINUTE)
+    when '+ 1 min' then @timer.change(Countdown::MINUTE)
+    else @timer.length = label.to_i * Countdown::MINUTE # a preset: "10 m"
+    end
+  end
+
+  def press_alarm_button(label)
+    case label
+    when '– 1 h' then @alarm.change(-60)
+    when '+ 1 h' then @alarm.change(60)
+    when '– 1 min' then @alarm.change(-1)
+    when '+ 1 min' then @alarm.change(1)
+    else @alarm.toggle
     end
   end
 
   def show_view(index)
     @view = index
     @shown_count = -1
+    @read_at = 0
   end
 
-  # Space starts and stops the stopwatch or the timer; Tab moves to the next view
+  # Space starts and stops what the view shows, Tab moves to the next view,
+  # the arrows change the timer's length and the alarm's time
   def key(event)
     case event.name
-    when 'space'
-      return if @view == 0
-
-      press_button(@view == 1 ? stopwatch_toggle_label : timer_toggle_label)
-    when 'tab' then show_view((@view + 1) % VIEWS.size)
+    when 'space', 'enter' then press_toggle
+    when 'tab' then show_view((@view + (event.shift ? VIEWS.size - 1 : 1)) % VIEWS.size)
+    when 'up' then arrow_key(1)
+    when 'down' then arrow_key(-1)
     else return
     end
     invalidate
   end
 
-  def stopwatch_toggle_label = @stopwatch_running ? 'Stop' : 'Start'
-
-  # ---- the stopwatch ----
-
-  def start_stopwatch
-    @stopwatch_started = Port.ticks
-    @stopwatch_running = true
-  end
-
-  def stop_stopwatch
-    @stopwatch_banked = stopwatch_ticks
-    @stopwatch_running = false
-  end
-
-  def reset_stopwatch
-    @stopwatch_banked = 0
-    @laps = []
-  end
-
-  # ---- the timer: a task watches the deadline, so it rings even when the window is minimized ----
-
-  def start_timer
-    @timer_deadline = Port.ticks + @timer_left
-    @timer_running = true
-    clock = self
-    deadline = @timer_deadline
-    @timer_task = RubyOS.sched.spawn('timer') do
-      Fiber.yield while Port.ticks < deadline
-      clock.timer_finished
+  def press_toggle
+    case @view
+    when STOPWATCH then @stopwatch.press(@stopwatch.toggle_label)
+    when TIMER then press_timer_button(@timer.toggle_label)
+    when ALARM then @alarm.toggle
     end
   end
 
-  # from the timer task, or from tick when that task was ended
-  def timer_finished
-    return unless @timer_running
-
-    stop_timer_task
-    @timer_left = @timer_length
-    RubyOS.wm.notify("Timer done: #{@timer_length / 6000} min")
-    invalidate
+  def arrow_key(direction)
+    @timer.change(direction * Countdown::MINUTE) if @view == TIMER && !@timer.running?
+    @alarm.change(direction) if @view == ALARM
   end
 
-  def pause_timer
-    @timer_left = timer_ticks_left(Port.ticks)
-    stop_timer_task
+  def closed
+    @timer.reset
+    @alarm.turn_off
+  end
+end
+
+# The stopwatch: the time counted so far and the laps.
+class Stopwatch
+  attr_reader :laps # the total ticks at which each lap ended
+
+  def initialize
+    @started = 0 # Port.ticks when it last started
+    @banked = 0  # ticks counted before that
+    @running = false
+    @laps = []
   end
 
-  def reset_timer
-    stop_timer_task
-    @timer_left = @timer_length
+  def self.text(ticks) = format('%02d:%02d.%02d', ticks / 6000, (ticks / 100) % 60, ticks % 100)
+
+  def running? = @running
+  def ticks = @banked + (@running ? Port.ticks - @started : 0)
+
+  # the button that starts and stops: a stopped watch that has counted goes on
+  def toggle_label
+    return 'Stop' if @running
+
+    @banked == 0 ? 'Start' : 'Resume'
   end
 
-  def stop_timer_task
-    RubyOS.sched.kill(@timer_task) if @timer_task > 0
-    @timer_task = 0
-    @timer_running = false
+  def side_label = @running ? 'Lap' : 'Reset'
+
+  def press(label)
+    case label
+    when 'Start', 'Resume' then start
+    when 'Stop' then stop
+    when 'Lap' then @laps << ticks
+    when 'Reset' then reset
+    end
   end
 
-  def change_timer(amount)
-    return if @timer_running
-
-    @timer_length = (@timer_length + amount).clamp(TIMER_STEP, 99 * TIMER_STEP)
-    @timer_left = @timer_length
+  def start
+    @started = Port.ticks
+    @running = true
   end
 
-  def closed = stop_timer_task
+  def stop
+    @banked = ticks
+    @running = false
+  end
+
+  def reset
+    @banked = 0
+    @laps = []
+  end
+
+  # the running lap first, then the finished ones, newest first: [number, lap ticks, total ticks]
+  def lap_rows(elapsed)
+    rows = [[@laps.size + 1, elapsed - @laps[-1], elapsed]]
+    index = @laps.size - 1
+    while index >= 0
+      previous = index > 0 ? @laps[index - 1] : 0
+      rows << [index + 1, @laps[index] - previous, @laps[index]]
+      index -= 1
+    end
+    rows
+  end
+end
+
+# The countdown timer. A task watches the deadline, so it rings even when
+# the window is minimized.
+class Countdown
+  MINUTE = 60 * 100 # in Port.ticks
+
+  attr_reader :length, :deadline
+
+  def initialize
+    @length = 5 * MINUTE
+    @left = @length
+    @deadline = 0
+    @running = false
+    @task = 0
+  end
+
+  def running? = @running
+  def ticks_left(now) = @running ? [@deadline - now, 0].max : @left
+
+  # rounded up: the display shows 0:00 only when the time is over
+  def seconds_left(now) = (ticks_left(now) + 99) / 100
+
+  def toggle_label
+    return 'Pause' if @running
+
+    @left == @length ? 'Start' : 'Resume'
+  end
+
+  def length=(ticks)
+    return if @running
+
+    @length = ticks.clamp(MINUTE, 99 * MINUTE)
+    @left = @length
+  end
+
+  def change(ticks)
+    self.length = @length + ticks
+  end
+
+  def start
+    @deadline = Port.ticks + @left
+    @running = true
+    countdown = self
+    deadline = @deadline
+    @task = RubyOS.sched.spawn('timer') do
+      Fiber.yield while Port.ticks < deadline
+      countdown.finish
+    end
+  end
+
+  # from the timer's task, or from the app when that task was ended
+  def finish
+    return unless @running
+
+    reset
+    RubyOS.wm.notify("Timer done: #{@length / MINUTE} min")
+  end
+
+  def pause
+    @left = ticks_left(Port.ticks)
+    stop_task
+  end
+
+  def reset
+    stop_task
+    @left = @length
+  end
+
+  private
+
+  def stop_task
+    RubyOS.sched.kill(@task) if @task > 0
+    @task = 0
+    @running = false
+  end
+end
+
+# An alarm at a time of day, by the hardware clock (UTC). A task looks at
+# the clock once a second; the alarm rings once and turns itself off.
+class Alarm
+  DAY_MINUTES = 24 * 60
+
+  attr_reader :hour, :minute
+
+  def initialize
+    @hour = 7
+    @minute = 0
+    @task = 0
+  end
+
+  # on while its task lives (System Monitor can end it)
+  def on? = @task > 0 && RubyOS.sched.tasks.any? { |task| task.pid == @task }
+
+  # moves the time by minutes, around midnight
+  def change(minutes)
+    time = ((@hour * 60) + @minute + minutes) % DAY_MINUTES
+    @hour = time / 60
+    @minute = time % 60
+  end
+
+  def minutes_left = ((@hour * 60) + @minute - (Clock.hour * 60) - Clock.minute) % DAY_MINUTES
+
+  def time_left_text
+    left = minutes_left
+    return 'less than a minute' if left == 0
+
+    left >= 60 ? "#{left / 60} h #{left % 60} min" : "#{left} min"
+  end
+
+  def toggle = on? ? turn_off : turn_on
+
+  def turn_on
+    alarm = self
+    @task = RubyOS.sched.spawn('alarm') do
+      until alarm.minutes_left == 0
+        look_again = Port.ticks + 100
+        Fiber.yield while Port.ticks < look_again
+      end
+      alarm.ring
+    end
+  end
+
+  def turn_off
+    RubyOS.sched.kill(@task) if @task > 0
+    @task = 0
+  end
+
+  def ring
+    turn_off
+    RubyOS.wm.notify(format('Alarm: it is %02d:%02d', @hour, @minute))
+  end
 end
 
 # Days and weekdays of the Gregorian calendar
@@ -482,7 +665,7 @@ module ClockFace
     face.circle(size / 2, size / 2, radius, Theme::PANEL)
     face.circle(size / 2, size / 2, radius - 6, 0xFF20222D)
     draw_marks(face, center, radius - 14)
-    draw_numerals(face, center, radius - 40)
+    draw_numerals(face, center, radius - 40) if size >= 220 # a small dial has no room for them
     face
   end
 

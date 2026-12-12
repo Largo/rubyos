@@ -42,6 +42,10 @@ class App
     @window&.dirty = true
   end
 
+  # The window manager notices a changed title by itself (WM#refresh_titles);
+  # apps may still say so.
+  def retitle; end
+
   def wm = RubyOS.wm
   def width = @window ? @window.cw : initial_size[0]
   def height = @window ? @window.ch : initial_size[1]

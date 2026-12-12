@@ -2,7 +2,8 @@
 
 # A process is a Fiber; Fiber.yield is the context switch.
 class Task
-  attr_reader :pid, :name, :runs, :interpreted
+  # busy_ticks: the 10 ms timer ticks that went by inside the task's steps
+  attr_reader :pid, :name, :runs, :interpreted, :busy_ticks
 
   # interpreted: the Fiber was made by Fluxpinel (irb's spawn), so Ctrl+C can stop it
   def initialize(pid, name, fiber, interpreted)
@@ -11,11 +12,14 @@ class Task
     @fiber = fiber
     @interpreted = interpreted
     @runs = 0
+    @busy_ticks = 0
   end
 
   def step
     @runs += 1
+    started = HW.hw_ticks
     @fiber.resume
+    @busy_ticks += HW.hw_ticks - started
   end
 
   def alive? = @fiber.alive?

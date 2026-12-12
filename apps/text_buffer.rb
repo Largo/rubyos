@@ -1,8 +1,28 @@
 # The text of the Code editor: its lines, the cursor, the selection and an
 # undo history. Positions are a line index and a column (characters).
 # It knows nothing about drawing; apps/code.rb draws it.
+
+# One step of the undo history, as a difference: added lines from line
+# first_line on took the place of the lines in removed. The cursor is where it
+# was before the step.
+class TextChange
+  attr_reader :first_line, :removed, :added, :cursor_line, :cursor_column
+
+  def initialize(first_line, removed, added, cursor_line, cursor_column)
+    @first_line = first_line
+    @removed = removed
+    @added = added
+    @cursor_line = cursor_line
+    @cursor_column = cursor_column
+  end
+end
+
 class TextBuffer
-  UNDO_LIMIT = 100
+  UNDO_LIMIT = 200
+  OPENING_BRACKETS = '([{'.freeze
+  CLOSING_BRACKETS = ')]}'.freeze
+  QUOTES = "\"'`".freeze
+  BRACKET_SEARCH_LINES = 400 # how far a matching bracket is looked for
   INDENT = '  '.freeze
   # a line that starts with one of these opens a block: Enter indents after it
   OPENERS = %w[def class module if unless while until case begin for else elsif when rescue ensure].freeze
@@ -14,9 +34,12 @@ class TextBuffer
   attr_reader :lines, :cursor_line, :cursor_column, :anchor_line, :anchor_column, :version
 
   def initialize(text)
-    @undo_texts = []
-    @undo_lines = []
-    @undo_columns = []
+    @undo = []
+    @redo = []
+    @step_lines = [] # the lines as they were when the current undo step began
+    @step_open = false
+    @step_cursor_line = 0
+    @step_cursor_column = 0
     @last_edit = ''
     @version = 0
     replace(text)
@@ -85,6 +108,25 @@ class TextBuffer
 
   def move_end(selecting: false) = move_to(@cursor_line, current_line.length, selecting: selecting)
 
+  # Ctrl+Left and Ctrl+Right: to the start of the word before, or the end
+  # of the word after; at the edge of a line, to the next line
+  def move_word(direction, selecting: false)
+    text = current_line
+    column = @cursor_column
+    if direction < 0
+      return move_left(selecting: selecting) if column == 0
+
+      column -= 1 while column > 0 && !word_char?(text[column - 1])
+      column -= 1 while column > 0 && word_char?(text[column - 1])
+    else
+      return move_right(selecting: selecting) if column == text.length
+
+      column += 1 while column < text.length && !word_char?(text[column])
+      column += 1 while column < text.length && word_char?(text[column])
+    end
+    move_to(@cursor_line, column, selecting: selecting)
+  end
+
   # ---- the selection: from the anchor to the cursor ----
 
   def selection? = @anchor_line >= 0 && (@anchor_line != @cursor_line || @anchor_column != @cursor_column)
@@ -139,6 +181,25 @@ class TextBuffer
     ((first_line + 1)...last_line).each { |index| parts << @lines[index] }
     parts << @lines[last_line][0, last_column]
     parts.join("\n")
+  end
+
+  def select(first_line, first_column, last_line, last_column)
+    @anchor_line = first_line
+    @anchor_column = first_column
+    @cursor_line = last_line.clamp(0, @lines.size - 1)
+    @cursor_column = last_column.clamp(0, current_line.length)
+    @goal_column = @cursor_column
+    @last_edit = ''
+  end
+
+  # the lines a selection touches (the cursor's line without one); a
+  # selection that ends at the start of a line does not touch that line
+  def selected_lines
+    return [@cursor_line, @cursor_line] unless selection?
+
+    first_line, _first_column, last_line, last_column = selection_range
+    last_line -= 1 if last_column == 0 && last_line > first_line
+    [first_line, last_line]
   end
 
   # the columns of line index that are selected, as [first, last]; [0, 0] for none
@@ -204,21 +265,41 @@ class TextBuffer
     changed
   end
 
-  # Tab: spaces up to the next indentation level
+  # Tab: spaces up to the next indentation level; with a selection, its
+  # lines move one level to the right
   def tab
+    return shift_lines(1) if selection?
+
     insert(' ' * (INDENT.length - (@cursor_column % INDENT.length)))
   end
 
-  # Shift+Tab: the cursor line one level to the left
-  def outdent
-    removed = [indentation(current_line), INDENT.length].min
-    return if removed == 0
+  # Shift+Tab: the cursor line, or the selected lines, one level to the left
+  def outdent = shift_lines(-1)
 
-    remember('outdent')
-    @lines[@cursor_line] = from(current_line, removed)
-    @cursor_column = [@cursor_column - removed, 0].max
-    @goal_column = @cursor_column
+  # Ctrl+/: the lines get a "# " in front, or lose it when all have one
+  def toggle_comment
+    first, last = selected_lines
+    remember('comment')
+    commented = all_commented?(first, last)
+    (first..last).each do |index|
+      text = @lines[index]
+      next if text.strip.empty?
+
+      indent = indentation(text)
+      body = from(text, indent)
+      @lines[index] = text[0, indent] + (commented ? body.sub(/\A# ?/, '') : "# #{body}")
+    end
+    clamp_selection
     changed
+  end
+
+  # true when every line from first to last that is not blank is a comment
+  def all_commented?(first, last)
+    (first..last).each do |index|
+      text = @lines[index].lstrip
+      return false unless text.empty? || text.start_with?('#')
+    end
+    true
   end
 
   def backspace
@@ -232,11 +313,89 @@ class TextBuffer
       # in the indentation, one level at a time
       count = 1
       count = INDENT.length if @cursor_column >= INDENT.length && current_line[0, @cursor_column].strip.empty?
-      @lines[@cursor_line] = current_line[0, @cursor_column - count] + from(current_line, @cursor_column)
+      after = empty_pair? ? @cursor_column + 1 : @cursor_column # "(|)" goes as a whole
+      @lines[@cursor_line] = current_line[0, @cursor_column - count] + from(current_line, after)
       @cursor_column -= count
     end
     @goal_column = @cursor_column
     changed
+  end
+
+  # ---- searching ----
+
+  # Where query is found next, walking from (line_index, column) in
+  # direction 1 or -1 and around the ends of the text: [line, column], or
+  # []. A query without capitals also finds capitals.
+  def find(query, line_index, column, direction)
+    return [] if query.empty?
+
+    fold = query == query.downcase
+    (@lines.size + 1).times do
+      text = fold ? @lines[line_index].downcase : @lines[line_index]
+      found = find_in_line(text, query, column, direction)
+      return [line_index, found] if found >= 0
+
+      line_index = (line_index + direction) % @lines.size
+      column = direction > 0 ? 0 : @lines[line_index].length
+    end
+    []
+  end
+
+  def find_in_line(text, query, column, direction)
+    return -1 if column < 0
+
+    found = direction > 0 ? text.index(query, column) : text.rindex(query, column)
+    found || -1
+  end
+
+  def count_matches(query)
+    return 0 if query.empty?
+
+    fold = query == query.downcase
+    total = 0
+    @lines.each { |line| total += (fold ? line.downcase : line).scan(query).size }
+    total
+  end
+
+  # ---- brackets and quotes ----
+
+  # Types one character as an editor does: an opening bracket or quote
+  # brings its closing one, and a closing one typed in front of itself
+  # only steps over it. Selected text is wrapped instead of replaced.
+  def type(char)
+    return wrap_selection(char) if selection? && !closer_for(char).empty?
+    return move_right if char == char_after_cursor && (CLOSING_BRACKETS.include?(char) || QUOTES.include?(char))
+
+    closer = closer_for(char)
+    insert(char)
+    return if closer.empty? || !pairs_here?(char)
+
+    @lines[@cursor_line] = current_line[0, @cursor_column] + closer + from(current_line, @cursor_column)
+    changed
+  end
+
+  # what closes the bracket or quote char, or '' for any other character
+  def closer_for(char)
+    case char
+    when '(' then ')'
+    when '[' then ']'
+    when '{' then '}'
+    when '"', "'", '`' then char
+    else ''
+    end
+  end
+
+  # [line, column, line, column] of the bracket beside the cursor and its
+  # partner, or [] when there is none. Strings and comments are not told apart.
+  def matching_brackets
+    column = bracket_column
+    return [] if column < 0
+
+    char = current_line[column]
+    opening = OPENING_BRACKETS.index(char)
+    partner = opening ? CLOSING_BRACKETS[opening] : OPENING_BRACKETS[CLOSING_BRACKETS.index(char)]
+    found = find_partner(char, partner, column, opening ? 1 : -1)
+    found.empty? ? [] : [@cursor_line, column, found[0], found[1]]
   end
 
   def delete_forward
@@ -257,21 +416,23 @@ class TextBuffer
     changed
   end
 
-  # ---- undo: a snapshot of the text before each run of edits ----
+  # ---- undo and redo: each run of edits is kept as the lines it changed ----
 
-  def can_undo? = !@undo_texts.empty?
+  def can_undo? = @step_open || !@undo.empty?
+  def can_redo? = !@redo.empty?
 
   def undo
-    return unless can_undo?
+    close_step
+    return if @undo.empty?
 
-    @lines = @undo_texts.pop.split("\n", -1)
-    @lines << +'' if @lines.empty?
-    @cursor_line = @undo_lines.pop.clamp(0, @lines.size - 1)
-    @cursor_column = @undo_columns.pop.clamp(0, current_line.length)
-    @goal_column = @cursor_column
-    @last_edit = ''
-    deselect
-    changed
+    @redo << swap(@undo.pop)
+  end
+
+  def redo
+    return if @redo.empty?
+
+    close_step
+    @undo << swap(@redo.pop)
   end
 
   def indentation(text)
@@ -289,19 +450,148 @@ class TextBuffer
     @version += 1
   end
 
-  # one snapshot for a run of the same edit (typing a word is one undo step)
+  # One undo step for a run of the same edit (typing a word is one step).
+  # While a step is open, @step_lines is the list of lines from before it:
+  # the lines themselves are shared with the text, since an edit puts a new
+  # String in place of a line and never changes one.
   def remember(kind)
-    return if kind == @last_edit && kind != 'cut' && !selection?
+    return if @step_open && kind == @last_edit && kind != 'cut' && !selection?
 
+    close_step
     @last_edit = kind
-    @undo_texts << text
-    @undo_lines << @cursor_line
-    @undo_columns << @cursor_column
-    return if @undo_texts.size <= UNDO_LIMIT
+    @step_lines = @lines.dup
+    @step_cursor_line = @cursor_line
+    @step_cursor_column = @cursor_column
+    @step_open = true
+    @redo.clear
+  end
 
-    @undo_texts.shift
-    @undo_lines.shift
-    @undo_columns.shift
+  # the open step becomes a TextChange: what differs between the lines
+  # before it and now, found from both ends
+  def close_step
+    return unless @step_open
+
+    @step_open = false
+    before = @step_lines
+    @step_lines = []
+    same_start = 0
+    limit = [before.size, @lines.size].min
+    same_start += 1 while same_start < limit && before[same_start] == @lines[same_start]
+    same_end = 0
+    same_end += 1 while same_end < limit - same_start && before[-1 - same_end] == @lines[-1 - same_end]
+    return if same_start == before.size && before.size == @lines.size # nothing changed
+
+    removed = before[same_start, before.size - same_start - same_end]
+    @undo << TextChange.new(same_start, removed, @lines.size - same_start - same_end,
+                            @step_cursor_line, @step_cursor_column)
+    @undo.shift if @undo.size > UNDO_LIMIT
+  end
+
+  # undoes a change; answers the change that does it again
+  def swap(change)
+    replaced = @lines[change.first_line, change.added]
+    inverse = TextChange.new(change.first_line, replaced, change.removed.size, @cursor_line, @cursor_column)
+    change.added.times { @lines.delete_at(change.first_line) }
+    change.removed.each_with_index { |line, offset| @lines.insert(change.first_line + offset, line) }
+    @lines << +'' if @lines.empty?
+    @cursor_line = change.cursor_line.clamp(0, @lines.size - 1)
+    @cursor_column = change.cursor_column.clamp(0, current_line.length)
+    @goal_column = @cursor_column
+    @last_edit = ''
+    deselect
+    changed
+    inverse
+  end
+
+  # the selected lines (or the cursor's) one level in (1) or out (-1)
+  def shift_lines(direction)
+    first, last = selected_lines
+    remember(direction > 0 ? 'indent' : 'outdent')
+    (first..last).each do |index|
+      text = @lines[index]
+      moved = direction > 0 ? INDENT.length : -[indentation(text), INDENT.length].min
+      next if moved == 0 || text.empty?
+
+      @lines[index] = moved > 0 ? INDENT + text : from(text, -moved)
+      shift_columns(index, moved)
+    end
+    @goal_column = @cursor_column
+    changed
+  end
+
+  # the cursor and the anchor move with the text of their line
+  def shift_columns(index, moved)
+    @cursor_column = [@cursor_column + moved, 0].max if index == @cursor_line
+    @anchor_column = [@anchor_column + moved, 0].max if index == @anchor_line
+  end
+
+  def clamp_selection
+    @cursor_column = @cursor_column.clamp(0, current_line.length)
+    @anchor_column = @anchor_column.clamp(0, @lines[@anchor_line].length) if @anchor_line >= 0
+    @goal_column = @cursor_column
+  end
+
+  def char_after_cursor = @cursor_column < current_line.length ? current_line[@cursor_column] : ''
+
+  # the cursor sits between a bracket or quote and its closing one
+  def empty_pair?
+    return false if @cursor_column == 0
+
+    closer = closer_for(current_line[@cursor_column - 1])
+    !closer.empty? && closer == char_after_cursor
+  end
+
+  # A closing bracket or quote is added only where it helps: before the
+  # end of the line, a space or another closing bracket; and a quote not
+  # right after a word (the apostrophe of don't).
+  def pairs_here?(char)
+    following = char_after_cursor
+    return false unless following.empty? || following == ' ' || CLOSING_BRACKETS.include?(following)
+    return true unless QUOTES.include?(char)
+
+    before = @cursor_column >= 2 ? current_line[@cursor_column - 2] : ' '
+    !word_char?(before) && before != char
+  end
+
+  def wrap_selection(char)
+    selected = selected_text
+    first_line, first_column, = selection_range
+    insert(char + selected + closer_for(char))
+    last_line = @cursor_line
+    last_column = @cursor_column - 1
+    select(first_line, first_column + 1, last_line, last_column)
+  end
+
+  # the column of the bracket after the cursor, else of the one before it, else -1
+  def bracket_column
+    text = current_line
+    brackets = OPENING_BRACKETS + CLOSING_BRACKETS
+    return @cursor_column if @cursor_column < text.length && brackets.include?(text[@cursor_column])
+    return @cursor_column - 1 if @cursor_column > 0 && brackets.include?(text[@cursor_column - 1])
+
+    -1
+  end
+
+  # walks from the bracket char at column of the cursor line to its partner,
+  # counting the brackets of the same kind in between; [line, column] or []
+  def find_partner(char, partner, column, direction)
+    depth = 0
+    line_index = @cursor_line
+    BRACKET_SEARCH_LINES.times do
+      text = @lines[line_index]
+      while column >= 0 && column < text.length
+        depth += 1 if text[column] == char
+        depth -= 1 if text[column] == partner
+        return [line_index, column] if depth == 0
+
+        column += direction
+      end
+      line_index += direction
+      return [] if line_index < 0 || line_index >= @lines.size
+
+      column = direction > 0 ? 0 : @lines[line_index].length - 1
+    end
+    []
   end
 
   def delete_selection

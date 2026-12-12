@@ -69,6 +69,23 @@ end
   manager, and so does every key while the start menu is open; every other
   key goes to the focused app.
 
+What users expect of every app:
+
+- **Any size.** A window can be made as small as 200 × 120. Lay out from
+  `width` and `height`; drop the least important parts when there is no room
+  (Files drops the sidebar's labels, then the preview, then the search box)
+  and cut text with `UI.text_fit` instead of letting it run over its neighbor.
+- **Hover goes away.** A `move` outside your buttons must clear the hover
+  state, or a button stays lit. The apps also clear it on a mouse event of
+  kind `leave`, for a window manager that sends one when the pointer leaves
+  the window.
+- **Keys.** Every action needs a key; show the keys in a hint or in `help`.
+  Ctrl+C, Ctrl+X and Ctrl+V use `Clipboard`. The control that has the
+  keyboard gets the blue ring (`UI::FOCUS`, `UI.focus_ring`).
+- **Cheap frames.** Draw what changed: Terminal and Code draw only the
+  cursor's line for a blink, Music and Paint keep the parts that stay in a
+  backdrop Canvas.
+
 ## The system
 
 - `RubyOS.launch('Notes')`, `RubyOS.open_file('Code', 'hello.rb')`
@@ -125,6 +142,22 @@ Colors from `Theme`: `WINDOW` (app background), `PANEL`, `FIELD`, `BORDER`,
 `TEXT`, `DIM`, `FAINT`, `ACCENT` (ruby red), `ACCENT2`, `BLUE`, `GREEN`,
 `YELLOW`, `ORANGE`, `SELECTION`. Use them so the apps look like one system:
 dark surfaces, 8–10 px rounded corners, 16 px margins, one accent color.
+
+## Shared pieces (`lib/ui.rb`, `lib/clipboard.rb`)
+
+- `Clipboard.text`, `Clipboard.text=`, `Clipboard.empty?`: one text for the whole system.
+- `UI.text_fit(canvas, x, y, text, room, color, font)` draws text cut with an
+  ellipsis to `room` pixels; `UI.ellipsis` only cuts.
+- `UI.wrap(text, columns)` → lines broken at spaces.
+- `UI.scrollbar(canvas, x, y, w, h, first, shown, total)`, `UI.inside?(rect, x, y)`,
+  `UI.disabled_button(canvas, x, y, w, h, label)`, `UI.mono_w`.
+- `TextField.new(text, limit)`: a one-line field with a cursor, Home/End,
+  Delete, select-all and the clipboard. Pass keys to `key(event)` (true when it
+  used the key) and draw it with `draw(canvas, x, y, w, h, focused:, placeholder:)`.
+- `DropList.new(empty_text)`: a list that drops down from a button:
+  `open(items, x, y, w, room_h)`, `hover?(x, y)`, `item_at(x, y)`, `draw(canvas, current)`.
+- `Serial.lines`: the last 200 lines of the kernel log. `Task#busy_ticks`: the
+  10 ms ticks the scheduler counted inside a task's steps.
 
 ## Build and test
 

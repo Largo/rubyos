@@ -44,6 +44,12 @@ class AC97
   CODEC_READY = 0x100
   BUFFER_UNDERRUN_SILENT = 0x4000_0000 # BUP: play zeros after the last buffer
 
+  MUTE = 0x8000
+  # The master volume register counts steps of attenuation, 0 (full) to 63.
+  # Real codecs take 1.5 dB per step; QEMU's scales the sound linearly with
+  # (63 - steps), so the percent is squared to make the slider feel even there.
+  QUIETEST_STEP = 63
+
   PREFERRED_RATE = 22_050
   FIXED_RATE = 48_000
 
@@ -58,6 +64,7 @@ class AC97
 
   # the app playing now: one app at a time has the card
   attr_accessor :owner
+  attr_reader :volume_percent
 
   def initialize
     @owner = nil
@@ -67,10 +74,12 @@ class AC97
     @buffers = 0
     @descriptors = 0
     @card_rate = PREFERRED_RATE
+    @volume_percent = 80
     @present = @device >= 0
     allocate_dma_memory if @present
     @present &&= @buffers != 0 && @descriptors != 0 # the 1 MB DMA pool can run out
     set_up_card if @present
+    self.volume_percent = @volume_percent
     @repeat = @card_rate >= 44_100 ? 2 : 1
     @recent = Array.new(BUFFERS * samples_per_buffer, 0)
     reset
@@ -83,6 +92,17 @@ class AC97
   def samples_per_buffer = CARD_FRAMES_PER_BUFFER / @repeat
 
   def description = @present ? "AC97 sound card, #{@card_rate} Hz" : 'No sound card'
+
+  # The card's own master volume: heard at once, also for the sound that
+  # is already queued. 0 mutes.
+  def volume_percent=(percent)
+    @volume_percent = percent.clamp(0, 100)
+    return unless @present
+
+    steps = QUIETEST_STEP - (QUIETEST_STEP * @volume_percent * @volume_percent / 10_000)
+    level = @volume_percent == 0 ? MUTE : (steps << 8) | steps # left and right
+    HW.hw_outw(@mixer + MASTER_VOLUME, level)
+  end
 
   # Stops playing and forgets what was queued.
   def reset
