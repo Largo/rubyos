@@ -55,6 +55,8 @@ module RubyOS
 
   # the compiled apps, then the live apps the user installed
   def self.app_names = InstalledApps.names
+  # the same without Welcome, which is in the start menu only
+  def self.desktop_names = InstalledApps.names.reject { |name| name == 'Welcome' }
 
   # one instance of each app, for its icon and title
   def self.sample(name)
@@ -118,6 +120,7 @@ module RubyOS
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     Wallpapers.keep_default(@wm.wallpaper)
     Preferences.load
+    Welcome.greet
     @sched.spawn('desktop') { desktop_task }
     @sched.spawn('disk') { @files.write_behind }
     @sched.spawn('net') { @net.run } if @net.present?

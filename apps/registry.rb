@@ -30,11 +30,15 @@ require_relative 'code_live'
 require_relative 'terminal_live'
 require_relative 'xray_listing'
 require_relative 'xray'
+require_relative 'tour'
+require_relative 'tour_script'
+require_relative 'tour_demo'
+require_relative 'welcome'
 
 module Apps
   # "System Monitor", not "Monitor": Spinel takes the bare name for Ruby's Monitor class
   NAMES = ['Terminal', 'Code', 'Files', 'Music', 'Calculator', 'System Monitor', 'Clock', 'Paint',
-           'Notes', 'Gem Miner', 'Ruby Run', 'Weather', 'Wire', 'Race', 'X-ray', 'Settings', 'About'].freeze
+           'Notes', 'Gem Miner', 'Ruby Run', 'Weather', 'Wire', 'Race', 'X-ray', 'Settings', 'About', 'Welcome'].freeze
 
   def self.make(name)
     case name
@@ -55,6 +59,7 @@ module Apps
     when 'Settings' then Settings.new
     when 'About' then About.new
     when 'X-ray' then Xray.new
+    when 'Welcome' then Welcome.new
     end
   end
 end

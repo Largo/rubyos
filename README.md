@@ -34,9 +34,19 @@ mouse pointer. Double-click an icon or use the start menu.
 | Weather | The weather of a place, fetched from wttr.in over RubyOS's own network card driver and TCP/IP stack, with pictures drawn in Ruby ([docs/NETWORK.md](docs/NETWORK.md)) |
 | Wire | A packet inspector: every Ethernet frame the network stack sends or receives, live, with the time, the direction, the protocol and a line in words (“Who has 10.0.2.2? Tell 10.0.2.15”); a click shows the decoded headers, whether each checksum is right, and the bytes. Filters by protocol, port, address and direction ([docs/NETWORK.md](docs/NETWORK.md#watching-the-packets)) |
 | Race | One Ruby file, run twice side by side: compiled into the kernel by Spinel, and the same text interpreted by Fluxpinel, with the time of each and how many times faster the compiled code was ([The race](#the-race)) |
-| Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
-| About | The version, what is Ruby and what is not, memory, credits |
 | X-ray | What Spinel made of the running kernel: for every method the signature it inferred, the size of the machine code, the Ruby and the C it emitted ([docs/XRAY.md](docs/XRAY.md)) |
+| Settings | Five wallpapers, six accent colors, 12 or 24-hour clock with or without seconds, the time zone |
+| About | The version, what is Ruby and what is not, memory, credits, and a button that starts the tour |
+| Welcome | In the start menu, not on the desktop: what RubyOS is, and the way into the tour |
+
+**The first start.** Until you say otherwise, a Welcome window opens when the system starts and offers a
+tour of about a minute. The tour is a short Ruby script (`apps/tour_script.rb`) run by a task of the
+scheduler: it shows a plasma computed pixel by pixel, starts a tune in Music, types a program into Code
+and runs it with F5, and asks the running kernel for its tasks at irb, with a caption at the bottom of the
+screen that says what you see. Any key or click of yours ends it, and the windows it opened stay yours.
+"Take the tour" and "Don’t show again" are remembered in the file `settings` (`welcome=no`); Welcome in
+the start menu, or the button in About (or T there), starts the tour again. Opening any app closes a
+Welcome window that came by itself.
 
 Text copied in one app can be pasted in another (Ctrl+C, Ctrl+X, Ctrl+V): Code, Calculator, Terminal and
 every text field share one clipboard.
@@ -170,6 +180,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/xray_data.rb`, `lib/xray_pack.rb`, `tools/xray*` | What the build knows about the compiled kernel, for the X-ray app ([docs/XRAY.md](docs/XRAY.md)) |
 | `apps/` | The apps |
 | `apps/` | The apps; `apps/race/` has the scenes of Race, which are also handed to the interpreter as text |
+| `apps/welcome.rb`, `apps/tour.rb`, `apps/tour_script.rb`, `apps/tour_demo.rb`, `lib/wm_caption.rb` | The Welcome window, the tour's words (`say`, `show`, `type`, `press`, `wait`), its steps, its plasma, and the caption |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 | `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
 
@@ -378,6 +389,11 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   makes at most one picture per frame of the desktop, however fast it is; the time shown is that of the
   picture itself. The source under the pictures cannot be edited there. While Race is open and not
   paused it uses up to about 30 ms of every frame, so the rest of the desktop is slower.
+- The tour types its keys straight into the apps it opened, at a fixed pace by the clock: it does not
+  check what the apps answered, and its irb and F5 steps hold the desktop for a moment like any
+  interpreted code. It fetches nothing from the network. Without a disk (or in a private browser window)
+  "Don’t show again" lasts until the reboot. In the browser the tune is heard because the click or key
+  that started the tour also unlocked the page's sound; the plasma draws coarser cells on a slow machine.
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
   the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.
