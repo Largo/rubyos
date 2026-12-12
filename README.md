@@ -88,6 +88,7 @@ About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C a
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `apps/` | The apps |
 | `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
+| `wasm/` | The WebAssembly port: the machine the drivers see in the browser, Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
 hardware through small functions such as `hw_outb` and `hw_poke32`; drivers are Ruby on top.
