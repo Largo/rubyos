@@ -2,10 +2,7 @@
 # interrupt. The card writes what arrives into one ring of memory, each frame
 # behind a header of its status and length, and sends from four buffers that
 # take turns.
-#
-# A frame is an Array of bytes (Integers 0..255), from the destination
-# address to the end of the data; the card adds and removes the checksum.
-class Rtl8139
+class Rtl8139 < NetworkCard
   VENDOR = 0x10EC
   DEVICE = 0x8139
 
@@ -41,23 +38,19 @@ class Rtl8139
   TRANSMIT_BUFFERS = 4
   TRANSMIT_BUFFER_BYTES = 1792
   TRANSMIT_DONE = 0x2000 # the card has taken the frame out of the buffer
-  SHORTEST_FRAME = 60
-  LONGEST_FRAME = 1514
-
-  # the card's address, six bytes
-  attr_reader :mac
 
   def initialize
+    super
     @device = PCI.find(VENDOR, DEVICE)
     @ports = 0
     @ring = 0
     @read_at = 0
     @transmit_buffers = []
     @next_buffer = 0
-    @mac = [0, 0, 0, 0, 0, 0]
     set_up_card if present?
   end
 
+  def name = 'RTL8139'
   def present? = @device >= 0
 
   # the next frame that arrived, or an empty Array
@@ -77,12 +70,7 @@ class Rtl8139
     return if !present? || frame.size > LONGEST_FRAME
 
     buffer = @transmit_buffers[@next_buffer]
-    length = [frame.size, SHORTEST_FRAME].max
-    index = 0
-    while index < length
-      HW.hw_poke8(buffer + index, index < frame.size ? frame[index] : 0)
-      index += 1
-    end
+    length = store_frame(buffer, frame)
     HW.hw_outl(@ports + TRANSMIT_ADDRESS + (@next_buffer * 4), buffer)
     HW.hw_outl(@ports + TRANSMIT_STATUS + (@next_buffer * 4), length)
     wait_until_sent(@next_buffer)
@@ -90,16 +78,6 @@ class Rtl8139
   end
 
   private
-
-  def frame_at(address, length)
-    frame = Array.new(length, 0)
-    index = 0
-    while index < length
-      frame[index] = HW.hw_peek8(address + index)
-      index += 1
-    end
-    frame
-  end
 
   # QEMU's card has sent the frame when the write returns; a real one takes a moment
   def wait_until_sent(buffer)

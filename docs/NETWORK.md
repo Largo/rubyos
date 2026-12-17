@@ -25,7 +25,9 @@ At the `irb` prompt, `fetch("http://wttr.in/Tokyo?format=3")` returns the text o
 
 | File | What it does |
 |------|--------------|
-| `lib/rtl8139.rb` | The driver of the Realtek RTL8139 card: `receive` and `transmit` whole Ethernet frames. It is polled; it uses no interrupt |
+| `lib/network_card.rb` | What the stack needs from a card (`receive` and `transmit` whole Ethernet frames), and `NetworkCard.find`, which takes the first card there is a driver for |
+| `lib/rtl8139.rb` | The driver of the Realtek RTL8139 card, QEMU's for RubyOS. It is polled; it uses no interrupt |
+| `lib/e1000.rb` | The driver of the Intel 82540EM (e1000), VirtualBox's "Intel PRO/1000 MT Desktop": rings of descriptors in memory, polled too |
 | `lib/net/network.rb` | Ethernet, ARP, IPv4, ICMP and UDP, and the `net` task that polls the card |
 | `lib/net/tcp.rb` | A TCP connection from RubyOS to a server: handshake, data in order, resending, closing |
 | `lib/net/dhcp.rb` | Asks for an address, the gateway and the DNS server |
@@ -114,6 +116,12 @@ What it does not do:
 - In the browser these are the frames between RubyOS and the page that plays the router (see
   below), not what leaves your computer; the page's answers have no UDP checksum, and Wire says so.
 
+## In VirtualBox
+
+`tools/virtualbox.sh` gives the VM an Intel PRO/1000 MT Desktop card on NAT. VirtualBox plays the
+router at 10.0.2.2, like QEMU, and hands out the host's DNS server. With QEMU, `-device e1000` instead of
+`-device rtl8139` uses the same driver.
+
 ## In QEMU
 
 `run.sh` gives the machine an RTL8139 card on QEMU's user network
@@ -154,4 +162,4 @@ The page in the emulator (`pc.html`) has no network card.
   RubyOS opens connections; it does not accept any, so it cannot be a server yet.
 - An HTTP answer is held in memory whole. Text arrives as UTF-8; the fonts draw `?` for
   characters they do not have.
-- The RTL8139 is the only card. It has not been tried on a real one.
+- The RTL8139 and the e1000 are the only cards, and neither has been tried on a real one.

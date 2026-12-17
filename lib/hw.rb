@@ -165,9 +165,13 @@ module Clock
 end
 
 module PCI
+  DISPLAY = 3 # the device class of graphics cards
+
   NAMES = { 0x80861237 => 'Intel 440FX host bridge', 0x80867000 => 'Intel PIIX3 ISA bridge',
-            0x80867010 => 'Intel PIIX3 IDE', 0x80867113 => 'Intel PIIX4 ACPI',
-            0x12341111 => 'QEMU standard VGA', 0x8086100e => 'Intel e1000 network',
+            0x80867010 => 'Intel PIIX3 IDE', 0x80867111 => 'Intel PIIX4 IDE', 0x80867113 => 'Intel PIIX4 ACPI',
+            0x12341111 => 'QEMU standard VGA', 0x80eebeef => 'VirtualBox graphics',
+            0x15ad0405 => 'VMware SVGA II graphics', 0x80eecafe => 'VirtualBox guest service',
+            0x8086100e => 'Intel e1000 network',
             0x80862415 => 'Intel AC97 audio', 0x10ec8139 => 'Realtek RTL8139 network' }.freeze
 
   # a device is dev * 8 + fn on bus 0
@@ -188,6 +192,26 @@ module PCI
       return d if (v & 0xFFFF) == vendor && (v >> 16) == id
     end
     -1
+  end
+
+  # the first device of this class (such as DISPLAY), or -1
+  def self.find_class(wanted)
+    256.times do |device|
+      next if read(device, 0) == 0xFFFFFFFF
+      return device if (read(device, 8) >> 24) == wanted
+    end
+    -1
+  end
+
+  # The address of the device's first memory region. Graphics cards differ in
+  # which register holds their video memory: QEMU's and VirtualBox's own in
+  # the first, the VMware card VirtualBox also offers in the second.
+  def self.memory_bar(device)
+    6.times do |n|
+      value = read(device, 0x10 + (n * 4))
+      return value & 0xFFFFFFF0 if value.nobits?(1) && value > 0xFFFFF
+    end
+    0
   end
 
   # base address register n (its address; for an I/O BAR, the port)

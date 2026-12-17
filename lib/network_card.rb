@@ -1,0 +1,54 @@
+# What the network stack needs from a network card, and what the drivers
+# share. A frame is an Array of bytes (Integers 0..255), from the destination
+# address to the end of the data; the card adds and removes the checksum.
+class NetworkCard
+  SHORTEST_FRAME = 60
+  LONGEST_FRAME = 1514
+
+  # the card's address, six bytes
+  attr_reader :mac
+
+  def initialize
+    @mac = [0, 0, 0, 0, 0, 0]
+  end
+
+  def name = 'none'
+  def present? = false
+
+  # the next frame that arrived, or an empty Array
+  def receive = []
+
+  def transmit(_frame); end
+
+  # the first card a driver here knows: QEMU's default for RubyOS, then
+  # VirtualBox's
+  def self.find
+    realtek = Rtl8139.new
+    return realtek if realtek.present?
+
+    E1000.new
+  end
+
+  # the bytes in memory at address, as a frame
+  def frame_at(address, length)
+    frame = Array.new(length, 0)
+    index = 0
+    while index < length
+      frame[index] = HW.hw_peek8(address + index)
+      index += 1
+    end
+    frame
+  end
+
+  # Copies the frame to memory at address, padded with zeros to the shortest
+  # frame Ethernet allows. Returns the number of bytes written.
+  def store_frame(address, frame)
+    length = [frame.size, SHORTEST_FRAME].max
+    index = 0
+    while index < length
+      HW.hw_poke8(address + index, index < frame.size ? frame[index] : 0)
+      index += 1
+    end
+    length
+  end
+end

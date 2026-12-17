@@ -211,7 +211,8 @@ statically with musl, as for a normal Linux program. The program then runs in ri
   Two things are taken from Spinel's runtime by name (`ffi_func`, no C): leaving the "inside a
   trap" state while the Fiber waits, so that the other tasks get their alarms, and a deep stack
   for a program's Fiber.
-- The screen is the Bochs/QEMU standard VGA in a 1280 × 720 linear mode. Ruby draws into an
+- The screen is set to 1280 × 720 through the Bochs display interface, which QEMU's standard VGA and
+  VirtualBox's VBoxVGA and VMSVGA cards all have; the driver finds the card by its PCI class. Ruby draws into an
   Integer array and copies the changed rectangles to video memory. What is hidden behind a window
   is not drawn, and the mouse pointer is drawn straight onto the screen, so moving it draws nothing else.
 
@@ -257,8 +258,33 @@ qemu-system-x86_64 -m 512 -cdrom rubyos.iso -vga std -audiodev sdl,id=snd -devic
 ```
 
 `tools/make-iso.sh` makes it from `build/rubyos.elf` (it needs `grub-pc-bin`, `grub-common` and `xorriso`).
-It is tested in QEMU only. It boots by BIOS, not UEFI, and the picture needs the graphics card that QEMU,
-Bochs and VirtualBox emulate, so it is for virtual machines, not for a USB stick in a real PC.
+It is tested in QEMU and VirtualBox. It boots by BIOS, not UEFI, and the picture needs the Bochs
+display interface those emulate, so it is for virtual machines, not for a USB stick in a real PC.
+
+### In VirtualBox
+
+```sh
+tools/virtualbox.sh rubyos.iso    # or without an argument: build/rubyos.iso
+```
+
+makes a VM called RubyOS with the hardware RubyOS has drivers for and starts it; run it again to
+start it once more, with your files still on its disk. To set a VM up by hand instead:
+
+| Setting | Choose | Why |
+|---------|--------|-----|
+| Type, version | Other, Other/Unknown (64-bit) | |
+| Memory | 512 MB | |
+| Graphics controller | VMSVGA or VBoxVGA | VBoxSVGA has not been tried |
+| Network adapter | Intel PRO/1000 MT Desktop (82540EM), NAT | RubyOS has no driver for the PCnet card VirtualBox picks for "Other" |
+| Hard disk | on an IDE controller | RubyOS has no SATA driver: on SATA it boots, but files stay in memory |
+| CD | `rubyos.iso`, on the IDE controller too | |
+| Audio | ICH AC97 | |
+| EFI | off | |
+
+Tested with VirtualBox 7.2 on Linux, headless: the desktop, keyboard, sound (VirtualBox played the
+driver's buffers), the e1000 network with DHCP, and files kept on the disk across a reboot. The mouse
+is a PS/2 mouse; VirtualBox's mouse integration does not apply to it, so click into the window to use
+it (the host key, right Ctrl, releases it). Moving it has not been tested in VirtualBox.
 
 QEMU emulates the CPU unless you add `-accel kvm` on Linux, which is much faster. Emulated, the
 desktop takes from half a minute to a minute to appear.
@@ -404,7 +430,7 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   for the page: another browser, a private window or cleared site data starts with a blank one, and
   two tabs open at once overwrite each other's disk. More in [docs/DISK.md](docs/DISK.md).
 - The network speaks plain HTTP only: there is no TLS, so no HTTPS. It is IPv4 only, opens
-  connections but accepts none, and its one card (RTL8139) was only tried in QEMU. In the browser
+  connections but accepts none, and its two cards (RTL8139, Intel e1000) were only tried in QEMU and VirtualBox. In the browser
   the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
   them (CORS) answer, and `ntp` gets the time of your own computer. Wire and `tcpdump` see only the
   frames that pass while they are open (the newest 256), and in the browser those are the frames
@@ -435,8 +461,8 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
   before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
   to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
-- It has only been run in QEMU and in the browser, not on a real machine. The screen driver knows one
-  graphics card, the one QEMU, Bochs and VirtualBox emulate, so on real hardware it would boot without a picture.
+- It has only been run in QEMU, VirtualBox and the browser, not on a real machine. The screen driver
+  needs the Bochs display interface of virtual machines, so on real hardware it would boot without a picture.
 
 ## License
 
