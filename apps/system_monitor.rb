@@ -190,7 +190,7 @@ class SystemMonitor < App
     canvas.draw(@backdrop, 0, 0)
     draw_card_figures(canvas)
     draw_graph(canvas, memory_graph_rect, @memory_history, Theme::BLUE)
-    draw_graph(canvas, busy_graph_rect, @busy_history, Theme::ACCENT)
+    draw_graph(canvas, busy_graph_rect, @busy_history, Theme.accent)
     return unless lists_visible?
 
     draw_task_rows(canvas)

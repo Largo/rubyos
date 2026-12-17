@@ -19,6 +19,7 @@ mkdir -p "$B/site"
   --ext-init fx_kernel_init --ext-entry RubyOS.main --ext-class all
 tools/xray_passes.sh "$SP" "$B" > "$B/xray.log" 2>&1 & # what Spinel inferred, for the X-ray app (docs/XRAY.md)
 XRAY_PASSES=$!
+ruby tools/check_array_copies.rb "$B/kernel_rb.c"
 sed '/^#include "spinel_rt.h"/q' "$B/kernel_rb.c" | grep '^#define' > "$B/kernel_defines.h" || true
 ruby "$FX/tools/entry_gen.rb" RubyOS.main "$B/kernel_rb.h" > "$B/entries.c"
 ruby "$FX/tools/ivar_gen.rb" "$B/kernel_rb.c" > "$B/ivars.c"

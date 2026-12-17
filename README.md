@@ -163,7 +163,9 @@ The ratio depends on the scene and on the machine, which is the point of measuri
 
 ## What is Ruby and what isn't
 
-About 14,500 lines of Ruby, plus generated font data, and about 270 lines of C and assembly.
+About 22,000 lines of Ruby, plus generated font data. Under them are about 280 lines of C and assembly
+on the PC (`kernel.c`, `boot.S`). The browser version has about 760 lines of C (`wasm/`) and 1,300 of
+JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, network card.
 
 | Files | What they do |
 |-------|--------------|
@@ -215,7 +217,15 @@ statically with musl, as for a normal Linux program. The program then runs in ri
 
 ## Build and run
 
-You need git, make, gcc, Ruby, `musl-tools`, and QEMU or Docker.
+You need Linux on x86-64 with git, make, gcc, Ruby 3.4 or later, musl's gcc wrapper (`musl-gcc`), and
+QEMU or Docker to run the result. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install git make gcc ruby musl-tools qemu-system-x86
+```
+
+That is what the project's CI builds with, on Ubuntu 24.04. Other distributions have the same tools
+under other package names (`musl` on Arch, `musl-gcc` on Fedora); they have not been tried.
 
 ```sh
 ./setup.sh    # once: fetches and builds Spinel and Fluxpinel at a fixed commit in vendor/
@@ -235,6 +245,20 @@ qemu-system-x86_64 -m 512 -kernel build/rubyos.elf -vga std -audiodev sdl,id=snd
 formats on first boot; your files stay on it. By hand, add `-drive file=build/disk.img,format=raw,if=ide`.
 `RUBYOS_DISK=none ./run.sh` boots without one. `tools/rubyfs.rb build/disk.img ls` lists the files
 from the host (also `cat`, `put`, `rm`).
+
+### Without building: the CD image
+
+Every build of `main` also publishes a bootable CD image (about 25 MB), on which GRUB starts the same kernel:
+
+```sh
+curl -LO https://largo.github.io/rubyos/rubyos.iso
+qemu-system-x86_64 -m 512 -cdrom rubyos.iso -vga std -audiodev sdl,id=snd -device AC97,audiodev=snd \
+  -netdev user,id=net -device rtl8139,netdev=net
+```
+
+`tools/make-iso.sh` makes it from `build/rubyos.elf` (it needs `grub-pc-bin`, `grub-common` and `xorriso`).
+It is tested in QEMU only. It boots by BIOS, not UEFI, and the picture needs the graphics card that QEMU,
+Bochs and VirtualBox emulate, so it is for virtual machines, not for a USB stick in a real PC.
 
 QEMU emulates the CPU unless you add `-accel kvm` on Linux, which is much faster. Emulated, the
 desktop takes from half a minute to a minute to appear.
@@ -317,7 +341,9 @@ and shared on unchanged. On the PC there is no page and so no address: Share say
 The share-link part of `pc.html` (the emulated PC) uses the same code but has not been tried.
 The tests are `ruby test/share_link_test.rb` and `node test/share_links.js build-wasm/site`.
 
-It needs a browser with JSPI and 64-bit memory (Chrome 137 or later; other browsers as they get both).
+It needs a browser with JSPI and 64-bit WebAssembly memory. Chrome has both since version 137. Firefox
+works too: [It's FOSS](https://itsfoss.com/rubyos) ran it in Firefox 162. The page tells you when your
+browser lacks one of them. Only Chrome is tested by this project; Safari has not been tried.
 `wasm/build.sh` builds it with Emscripten 4; then `python3 web/serve.py build-wasm/site 8000`.
 
 ### The PC kernel in an emulator
@@ -401,15 +427,16 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   all windows are one task (`desktop`).
 - Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows
   heredocs, `=begin` and open quotes across lines but not `%w[...]`, `%q(...)` or multi-line regexps.
-- Settings has no light theme: the apps take their colors from constants in `Theme`. The accent color reaches
-  the window manager, buttons and the new apps; the older apps keep ruby red in places.
+- Settings has no light theme: the apps take their colors from constants in `Theme`. Red stays where it
+  means something other than the accent: errors, and Ruby files in Files.
 - The hardware clock is taken as UTC and the time zone is a fixed offset, without daylight saving time.
 - In the browser's WebAssembly port, interpreted Ruby can nest about 600 calls deep before SystemStackError,
   and compiled code that recurses without end stops the kernel: reload the page.
 - X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
   before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
   to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
-- It has only been run in QEMU and in the browser, not on a real machine.
+- It has only been run in QEMU and in the browser, not on a real machine. The screen driver knows one
+  graphics card, the one QEMU, Bochs and VirtualBox emulate, so on real hardware it would boot without a picture.
 
 ## License
 

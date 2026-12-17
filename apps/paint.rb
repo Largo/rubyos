@@ -714,13 +714,20 @@ module PaintBrush
     end
   end
 
-  # Fills the area of same-colored pixels around (x, y): a run of a row at a
-  # time, with the rows above and below it queued on a stack.
+  # Fills the area of same-colored pixels around (x, y).
+  #
+  # The numbers are made Integers here, once. With a number of unknown type in
+  # the loop, Spinel would work on a copy of the picture's pixels: nothing
+  # would ever be filled, and the fill would never end.
   def self.flood_fill(canvas, x, y, color)
+    fill_area(canvas, x.to_i, y.to_i, color.to_i)
+  end
+
+  # a run of a row at a time, with the rows above and below it queued on a stack
+  def self.fill_area(canvas, x, y, color)
     return if x < 0 || y < 0 || x >= canvas.w || y >= canvas.h
 
-    pixels = canvas.px
-    target = pixels[(y * canvas.w) + x]
+    target = canvas.px[(y * canvas.w) + x]
     return if target == color
 
     stack = [x, y]
@@ -733,16 +740,25 @@ module PaintBrush
 
   def self.fill_run(canvas, seed_x, seed_y, target, color, stack)
     pixels = canvas.px
-    row = seed_y * canvas.w
+    width = canvas.w
+    row = seed_y * width
     return if pixels[row + seed_x] != target
 
     left = seed_x
     left -= 1 while left > 0 && pixels[row + left - 1] == target
     right = seed_x
-    right += 1 while right < canvas.w - 1 && pixels[row + right + 1] == target
-    pixels.fill(color, row + left, right - left + 1)
+    right += 1 while right < width - 1 && pixels[row + right + 1] == target
+    paint_run(pixels, row + left, row + right, color)
     queue_runs(canvas, left, right, seed_y - 1, target, stack) if seed_y > 0
     queue_runs(canvas, left, right, seed_y + 1, target, stack) if seed_y < canvas.h - 1
+  end
+
+  def self.paint_run(pixels, first, last, color)
+    index = first
+    while index <= last
+      pixels[index] = color
+      index += 1
+    end
   end
 
   # one seed for each run of target pixels in row y between left and right

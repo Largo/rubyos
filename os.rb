@@ -37,7 +37,7 @@ require_relative 'lib/xray_data'
 require_relative 'apps/registry'
 
 module RubyOS
-  VERSION = '0.2'.freeze
+  VERSION = '0.3'.freeze
   W = 1280
   H = 720
 

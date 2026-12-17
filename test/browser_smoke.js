@@ -1,8 +1,9 @@
 // Boots the WebAssembly port in a headless browser and uses it a little:
 //   node test/browser_smoke.js SITE   (SITE: what wasm/build.sh or web/assemble.sh made)
 // The desktop has to come up, the network has to get its address from the
-// page, the Ruby prompt has to answer, and a file has to survive a reload. What happens inside is read from the kernel's log, which
-// the page shows: Serial.log writes there.
+// page, Paint's fill tool has to fill and return, the Ruby prompt has to
+// answer, and a file has to survive a reload. What happens inside is read from
+// the kernel's log, which the page shows: Serial.log writes there.
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -11,6 +12,9 @@ const SITE = process.argv[2];
 const PORT = 8937;
 const URL = `http://127.0.0.1:${PORT}/?disk=new`;
 const TERMINAL_ICON = [66, 46]; // on the 1280x720 screen
+const PAINT_ICON = [170, 46];
+const PAINT_FILL_TOOL = [416, 317];
+const PAINT_PAPER = [768, 305];
 const WAIT_MS = 60000;
 
 async function desktopUp(page) {
@@ -18,12 +22,40 @@ async function desktopUp(page) {
   await page.waitForTimeout(500);
 }
 
-async function openPrompt(page) {
+// where a point of the 1280x720 screen is on the page
+async function onPage(page, [x, y]) {
   const box = await page.locator('#screen').boundingBox();
-  const [x, y] = TERMINAL_ICON;
-  await page.mouse.dblclick(box.x + ((x * box.width) / 1280), box.y + ((y * box.height) / 720));
+  return [box.x + ((x * box.width) / 1280), box.y + ((y * box.height) / 720)];
+}
+
+async function openPrompt(page) {
+  await page.mouse.dblclick(...await onPage(page, TERMINAL_ICON));
   await page.waitForTimeout(700);
   await page.keyboard.type('irb\n', { delay: 20 });
+}
+
+// the brightness (0..765) of a point of the screen
+function brightness(page, [x, y]) {
+  return page.evaluate(([left, top]) => {
+    const [red, green, blue] = document.getElementById('screen').getContext('2d').getImageData(left, top, 1, 1).data;
+    return red + green + blue;
+  }, [x, y]);
+}
+
+// Fills the white paper with the dark first color. This once froze the whole
+// desktop: the fill worked on a copy of the picture and never ended.
+async function fillInPaint(page) {
+  await page.mouse.dblclick(...await onPage(page, PAINT_ICON));
+  await page.waitForTimeout(1000);
+  if (await brightness(page, PAINT_PAPER) < 700) throw new Error('Paint did not open with white paper');
+  await page.mouse.click(...await onPage(page, PAINT_FILL_TOOL));
+  await page.waitForTimeout(300);
+  await page.mouse.click(...await onPage(page, PAINT_PAPER));
+  await page.waitForFunction(([left, top]) => {
+    const [red, green, blue] = document.getElementById('screen').getContext('2d').getImageData(left, top, 1, 1).data;
+    return red + green + blue < 150;
+  }, PAINT_PAPER, { timeout: WAIT_MS });
+  console.log('ok: Paint filled the paper');
 }
 
 async function logged(page, text) {
@@ -41,6 +73,7 @@ async function run() {
   await desktopUp(page);
   await logged(page, 'New disk formatted');
   await logged(page, 'net: address 10.0.2.15');
+  await fillInPaint(page);
   await openPrompt(page);
   await page.keyboard.type('Serial.log("six times seven is #{6 * 7}")\n', { delay: 20 });
   await logged(page, 'six times seven is 42');

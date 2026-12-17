@@ -20,11 +20,14 @@ key() {
 # BOOT_WAIT (seconds, default 15) is the wait before the first argument.
 # RUBYOS_DISK is the disk image (default build/disk.img, made blank when missing;
 # "none" boots without a disk). It is a path inside the container, under /os.
+# RUBYOS_ISO boots that CD image (tools/make-iso.sh) instead of the kernel file.
 disk=${RUBYOS_DISK:-/os/build/disk.img}
 if [ "$disk" = none ]; then drive=; else
   [ -f "$disk" ] || dd if=/dev/zero of="$disk" bs=1048576 count=0 seek=16 2>/dev/null
   drive="-drive file=$disk,format=raw,if=ide"
 fi
+boot="-kernel /os/build/rubyos.elf"
+[ -z "$RUBYOS_ISO" ] || boot="-cdrom $RUBYOS_ISO -boot d"
 type_text() { c=$1; i=1; while [ $i -le ${#c} ]; do key "$(printf %s "$c" | cut -c$i)"; sleep 0.08; i=$((i+1)); done; }
 home() { for n in 1 2 3 4 5 6; do echo "mouse_move -400 -400"; sleep 0.05; done; }
 moveto() { x=$1; y=$2; while [ $x -gt 0 ] || [ $y -gt 0 ]; do dx=$((x > 200 ? 200 : x)); dy=$((y > 200 ? 200 : y)); echo "mouse_move $dx $dy"; x=$((x - dx)); y=$((y - dy)); sleep 0.05; done; }
@@ -42,4 +45,4 @@ click() { echo "mouse_button 1"; sleep 0.15; echo "mouse_button 0"; sleep 0.15; 
       *) type_text "$c"; echo "sendkey ret 30"; sleep 2 ;;
     esac
   done
-  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 -kernel /os/build/rubyos.elf $drive -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1
+  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 $boot $drive -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1

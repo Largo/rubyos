@@ -38,7 +38,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools grub-pc-bin grub-common xorriso
       - name: Cache Spinel and Fluxpinel
         uses: actions/cache@v4
         with:
@@ -46,6 +46,7 @@ jobs:
           key: spinel-${{ hashFiles('setup.sh', 'patches/**') }}
       - run: ./setup.sh
       - run: ./build.sh
+      - run: tools/make-iso.sh
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.23

@@ -90,7 +90,7 @@ class Calculator < App
     x, y, w, h = HISTORY_BUTTON
     lit = @history_open || @hover_key == HISTORY_KEY
     canvas.rrect(x, y, w, h, 6, Theme::PANEL) if lit
-    canvas.text_center(x, y, w, h, '☰', @history_open ? Theme::ACCENT : Theme::DIM, Gfx::UI)
+    canvas.text_center(x, y, w, h, '☰', @history_open ? Theme.accent : Theme::DIM, Gfx::UI)
   end
 
   # text whose right edge is at right; a long text shows its end
@@ -131,7 +131,7 @@ class Calculator < App
 
   def key_color(index)
     label = KEY_LABELS[index]
-    return Theme::ACCENT if label == '='
+    return Theme.accent if label == '='
     return OPERATOR_COLOR if OPERATOR_CODES.key?(label) && label != '%'
     return DIGIT_COLOR if digit_key?(label)
 
