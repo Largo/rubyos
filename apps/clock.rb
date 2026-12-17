@@ -189,8 +189,8 @@ class ClockApp < App
     minute_angle = (minute * 6.0) + (second * 0.1)
     ClockFace.hand(canvas, center_x, center_y, hour_angle, radius * 0.5, 10.0, 7.0 * thickness, Theme::TEXT)
     ClockFace.hand(canvas, center_x, center_y, minute_angle, radius * 0.74, 12.0, 4.5 * thickness, Theme::TEXT)
-    ClockFace.hand(canvas, center_x, center_y, second * 6.0, radius * 0.82, 22.0 * thickness, 1.8, Theme::ACCENT)
-    canvas.circle(center_x.to_i, center_y.to_i, 6, Theme::ACCENT)
+    ClockFace.hand(canvas, center_x, center_y, second * 6.0, radius * 0.82, 22.0 * thickness, 1.8, Theme.accent)
+    canvas.circle(center_x.to_i, center_y.to_i, 6, Theme.accent)
     canvas.circle(center_x.to_i, center_y.to_i, 2, Theme::WINDOW)
   end
 
@@ -238,7 +238,7 @@ class ClockApp < App
   def draw_day(canvas, x, y, day, today, weekend)
     color = weekend ? Theme::DIM : Theme::TEXT
     if today
-      canvas.circle(x + (CALENDAR_CELL_W / 2), y + (CALENDAR_CELL_H / 2), 13, Theme::ACCENT)
+      canvas.circle(x + (CALENDAR_CELL_W / 2), y + (CALENDAR_CELL_H / 2), 13, Theme.accent)
       color = 0xFFFFFFFF
     end
     canvas.text_center(x, y, CALENDAR_CELL_W, CALENDAR_CELL_H, day.to_s, color, today ? Gfx::BOLD : Gfx::UI)
@@ -314,7 +314,7 @@ class ClockApp < App
     center_y = RING_TOP + (ring_shown? ? RING_RADIUS : 40)
     if ring_shown?
       @ring ||= TimerRing.new(RING_RADIUS, RING_WIDTH)
-      @ring.draw(canvas, width / 2, center_y, @timer.ticks_left(now).to_f / @timer.length, Theme::ACCENT)
+      @ring.draw(canvas, width / 2, center_y, @timer.ticks_left(now).to_f / @timer.length, Theme.accent)
     end
     draw_figures(canvas, center_y - 44, figures)
     canvas.text_center(0, center_y + 26, width, 20, of_total, Theme::DIM, Gfx::UI)

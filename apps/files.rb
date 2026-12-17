@@ -147,9 +147,9 @@ class Files < App
     hot = @hover_part == SIDEBAR && @hover_index == index
     item_w = sidebar_w - 20
     canvas.rrect(10, y, item_w, 34, 8, current ? 0x26FFFFFF : 0x14FFFFFF) if current || hot
-    canvas.rrect(10, y + 9, 3, 16, 1, Theme::ACCENT) if current
+    canvas.rrect(10, y + 9, 3, 16, 1, Theme.accent) if current
     glyph_x = label.empty? ? 10 + ((item_w - canvas.text_w(FILTER_GLYPHS[index])) / 2) : 26
-    canvas.text(glyph_x, y + 9, FILTER_GLYPHS[index], current ? Theme::ACCENT : Theme::DIM, Gfx::UI)
+    canvas.text(glyph_x, y + 9, FILTER_GLYPHS[index], current ? Theme.accent : Theme::DIM, Gfx::UI)
     canvas.text(50, y + 9, label, current ? Theme::TEXT : Theme::DIM, current ? Gfx::BOLD : Gfx::UI)
   end
 
@@ -169,7 +169,7 @@ class Files < App
     label = UI.ellipsis(canvas, label, button_w - 8)
     return UI.disabled_button(canvas, x, 14, button_w, 32, label) unless tool_enabled?(index)
 
-    color = index == TOOL_NEW ? Theme::ACCENT : Theme::PANEL
+    color = index == TOOL_NEW ? Theme.accent : Theme::PANEL
     if @pressed_part == TOOLBAR && @pressed_index == index
       color = Gfx.mix(color, 0xFF000000, 0.2)
     elsif @hover_part == TOOLBAR && @hover_index == index

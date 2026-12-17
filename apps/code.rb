@@ -192,7 +192,7 @@ class CodeToolbar
   end
 
   def draw_button(canvas, index, running)
-    base = index == RUN ? Theme::ACCENT : 0xFF30333F
+    base = index == RUN ? Theme.accent : 0xFF30333F
     color = base
     color = Gfx.mix(base, 0xFFFFFFFF, 0.12) if index == @hot_button || (index == OPEN && @list.open?)
     color = Gfx.mix(base, 0xFF000000, 0.2) if index == @pressed_button

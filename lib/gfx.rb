@@ -23,7 +23,9 @@ module Gfx
   TITLE = 4
   HUGE = 5
 
-  def self.rgb(red, green, blue, alpha = 255) = (alpha << 24) | (red << 16) | (green << 8) | blue
+  def self.rgb(red, green, blue, alpha = 255)
+    (alpha.to_i << 24) | (red.to_i << 16) | (green.to_i << 8) | blue.to_i
+  end
 
   # color with its alpha replaced
   def self.alpha(color, alpha) = (color.to_i & 0xFFFFFF) | (alpha.to_i << 24)

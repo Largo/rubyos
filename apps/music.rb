@@ -444,7 +444,7 @@ class Music < App
     track_y = y + 22
     c.rrect(MARGIN, track_y, main_w, 6, 3, Theme::BORDER)
     done_w = total > 0 ? main_w * elapsed / total : 0
-    c.rrect(MARGIN, track_y, done_w, 6, 3, Theme::ACCENT) if done_w > 0
+    c.rrect(MARGIN, track_y, done_w, 6, 3, Theme.accent) if done_w > 0
     c.circle(MARGIN + done_w, track_y + 3, 7, Theme::TEXT) if @hot == 'progress' || @pressed == 'progress'
   end
 
@@ -461,7 +461,7 @@ class Music < App
   end
 
   def draw_round_button(c, cx, cy, radius, name, primary:)
-    base = primary ? Theme::ACCENT : Theme::PANEL
+    base = primary ? Theme.accent : Theme::PANEL
     color = base
     color = Gfx.mix(base, 0xFFFFFFFF, 0.14) if @hot == name
     color = Gfx.mix(base, 0xFF000000, 0.2) if @pressed == name && @hot == name
@@ -517,7 +517,7 @@ class Music < App
     current = index == @song_index
     if current
       c.rrect(x, y, w, ROW_H - 4, 8, 0xFF30323F)
-      c.rrect(x, y + 12, 3, ROW_H - 28, 1, Theme::ACCENT)
+      c.rrect(x, y + 12, 3, ROW_H - 28, 1, Theme.accent)
     elsif index == @hot_row
       c.rrect(x, y, w, ROW_H - 4, 8, 0x12FFFFFF)
     end

@@ -219,7 +219,7 @@ class Terminal < App
     cursor = prompt.length + @input.cursor
     hidden = [cursor - columns + 1, 0].max
     shown_prompt = hidden < prompt.length ? prompt[hidden, prompt.length - hidden] : ''
-    x = canvas.text(PAD_X, y, shown_prompt, Theme::ACCENT, Gfx::MONO)
+    x = canvas.text(PAD_X, y, shown_prompt, Theme.accent, Gfx::MONO)
     from = [hidden, prompt.length].max
     canvas.text(x, y, typed[from, columns - shown_prompt.length].to_s, Theme::TEXT, Gfx::MONO)
     draw_cursor(canvas, PAD_X + ((cursor - hidden) * @char_w), y)

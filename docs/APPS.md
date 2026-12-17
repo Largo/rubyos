@@ -19,6 +19,10 @@ Spinel compiles all of it, with `os.rb`, into one C file that becomes the kernel
    one type (Integer *or* nil, not both, in hot code). Integers are 64-bit and
    raise on overflow. Use `while` loops in per-pixel code: a block per pixel
    is fine for 10,000 pixels, too slow for a million.
+   Make the numbers that index or fill a pixel array Integers (`to_i`) before
+   the loop: with a number of unknown type, Spinel works on a *copy* of the
+   array and the writes are lost. The build stops when that happens
+   (`tools/check_array_copies.rb`).
 4. **One app per file** in `apps/`, registered in `apps/registry.rb`
    (`NAMES` and `make`). Each new file is `require_relative`d from
    `os.rb`. Avoid editing the other `lib/` files; if you need a helper there,
