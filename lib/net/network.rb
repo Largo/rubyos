@@ -107,6 +107,7 @@ class Network
   end
 
   def present? = @card.present?
+  def card_name = @card.name
   def up? = @address != IPv4::NONE
   def mac = @card.mac
 

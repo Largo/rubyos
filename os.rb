@@ -10,7 +10,9 @@ require_relative 'lib/program'
 require_relative 'lib/ata'
 require_relative 'lib/rubyfs'
 require_relative 'lib/files'
+require_relative 'lib/network_card'
 require_relative 'lib/rtl8139'
+require_relative 'lib/e1000'
 require_relative 'lib/net/bytes'
 require_relative 'lib/net/network'
 require_relative 'lib/net/tcp'
@@ -106,14 +108,13 @@ module RubyOS
     HW.hw_sti
     Serial.log 'RubyOS: kernel up'
 
-    vga = PCI.find(0x1234, 0x1111)
-    lfb = HW.hw_map(PCI.bar(vga, 0), (W * H * 4) + HostLink::SIZE)
+    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (W * H * 4) + HostLink::SIZE)
     Display.mode(W, H)
     @host_link = HostLink.new(lfb, W, H)
     @sched = Scheduler.new
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
-    @net = Network.new(Rtl8139.new)
-    Serial.log(@net.present? ? "net: RTL8139, #{MacAddress.text(@net.mac)}" : 'net: no network card')
+    @net = Network.new(NetworkCard.find)
+    Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
     @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse

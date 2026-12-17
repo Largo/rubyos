@@ -26,7 +26,7 @@ class Terminal
     net = RubyOS.net
     return puts_line('No network card.', Theme::YELLOW) unless net.present?
 
-    puts_line("card      RTL8139, #{MacAddress.text(net.mac)}")
+    puts_line("card      #{net.card_name}, #{MacAddress.text(net.mac)}")
     puts_line("address   #{net.up? ? IPv4.text(net.address) : 'none yet (asking by DHCP)'}")
     if net.up?
       puts_line("netmask   #{IPv4.text(net.netmask)}")
