@@ -61,6 +61,15 @@ class WM
       close(@focus)
     elsif @focus
       @focus.app.key(event)
+    elsif icon_pager_visible?
+      icon_pager_key(event)
+    end
+  end
+
+  def icon_pager_key(event)
+    case event.name
+    when 'left', 'pgup', 'pageup' then icon_page_step(-1)
+    when 'right', 'pgdn', 'pagedown' then icon_page_step(1)
     end
   end
 
@@ -76,10 +85,16 @@ class WM
   end
 
   def turn_wheel(wheel)
+    if @menu_open && menu_contains?(@pointer_x, @pointer_y) && menu_pager_visible?
+      menu_page_step(wheel > 0 ? 1 : -1)
+      return
+    end
     win = pointer_window(@pointer_x, @pointer_y)
-    return unless win
-
-    win.app.mouse(client_event('wheel', win, @pointer_x, @pointer_y, 0, wheel, 1))
+    if win
+      win.app.mouse(client_event('wheel', win, @pointer_x, @pointer_y, 0, wheel, 1))
+    elsif !@menu_open && icon_pager_visible?
+      icon_page_step(wheel > 0 ? 1 : -1)
+    end
   end
 
   # a mouse event for the window's app, in the coordinates of its client area
@@ -134,6 +149,10 @@ class WM
     win = window_at(x, y)
     if win
       press_window(win, x, y, button, double)
+    elsif icon_pager_visible? && point_in?(icon_pager_prev_rect, x, y)
+      icon_page_step(-1)
+    elsif icon_pager_visible? && point_in?(icon_pager_next_rect, x, y)
+      icon_page_step(1)
     else
       icon = icon_at(x, y)
       RubyOS.launch(RubyOS.desktop_names[icon]) if icon >= 0 && double

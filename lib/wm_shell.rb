@@ -21,11 +21,18 @@ class WM
   SWITCHER_H = 116
   SWITCHER_MOST = 11    # windows shown in the switcher
   TOAST_H = 40
+  ICON_PAGER_W = 104
+  ICON_PAGER_H = 22
+  ICON_PAGER_BUTTON_W = 30
+  MENU_PAGER_W = 98
+  MENU_PAGER_BUTTON_W = 28
 
   def setup_shell
     @menu_open = false
     @menu_hot = -1
+    @menu_page = 0
     @hot_icon = -1
+    @icon_page = 0
     @switcher = []      # the windows to choose from while Alt is held, most recent first
     @switch_index = 0
     @shown_desktop = [] # the windows that "show desktop" minimized
@@ -88,8 +95,55 @@ class WM
   # the items: the apps, then "Restart"
   def menu_items = RubyOS.app_names.size + 1
 
+  def menu_page_count
+    count = (RubyOS.app_names.size + menu_per_page - 1) / menu_per_page
+    count < 1 ? 1 : count
+  end
+
+  def menu_page
+    @menu_page = 0 if @menu_page < 0 || @menu_page >= menu_page_count
+    @menu_page
+  end
+
+  def menu_first_index = menu_page * menu_per_page
+  def menu_last_index = [menu_first_index + menu_per_page, RubyOS.app_names.size].min
+  def menu_pager_visible? = menu_page_count > 1
+
+  def point_in?(rect, x, y) = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
+
+  def menu_pager_rect
+    menu = menu_rect
+    right = menu.right - 10
+    Rect.new(right - MENU_PAGER_W, menu.bottom - MENU_FOOT_H + 4, right, menu.bottom - 8)
+  end
+
+  def menu_pager_prev_rect
+    rect = menu_pager_rect
+    Rect.new(rect.left, rect.top, rect.left + MENU_PAGER_BUTTON_W, rect.bottom)
+  end
+
+  def menu_pager_next_rect
+    rect = menu_pager_rect
+    Rect.new(rect.right - MENU_PAGER_BUTTON_W, rect.top, rect.right, rect.bottom)
+  end
+
+  def menu_restart_rect
+    menu = menu_rect
+    right = menu_pager_visible? ? menu_pager_rect.left - 6 : menu.right - 10
+    Rect.new(menu.left + 10, menu.bottom - MENU_FOOT_H + 4, right, menu.bottom - 8)
+  end
+
+  def menu_page_step(step)
+    return if menu_page_count <= 1
+
+    @menu_page = (menu_page + step) % menu_page_count
+    @menu_hot = -1
+    damage_menu
+  end
+
   def toggle_menu
     @menu_open = !@menu_open
+    @menu_page = 0 if @menu_open
     @menu_hot = -1
     damage_menu
     damage(0, bar_top, START_W, TASKBAR_H)
@@ -109,11 +163,12 @@ class WM
   def menu_item_rect(index)
     menu = menu_rect
     if index < RubyOS.app_names.size
-      left = menu.left + ((index / MENU_ROWS) * menu_column_w)
-      top = menu.top + MENU_HEAD_H + ((index % MENU_ROWS) * MENU_ITEM_H)
+      slot = index - menu_first_index
+      left = menu.left + ((slot / menu_rows) * menu_column_w)
+      top = menu.top + MENU_HEAD_H + ((slot % menu_rows) * MENU_ITEM_H)
       Rect.new(left + 10, top, left + menu_column_w - 10, top + MENU_ITEM_H - 4)
     else
-      Rect.new(menu.left + 10, menu.bottom - MENU_FOOT_H + 4, menu.right - 10, menu.bottom - 8)
+      menu_restart_rect
     end
   end
 
@@ -121,16 +176,27 @@ class WM
   def menu_item_at(x, y)
     return -1 unless menu_contains?(x, y)
 
-    menu_items.times do |index|
+    index = menu_first_index
+    while index < menu_last_index
       item = menu_item_rect(index)
-      return index if x >= item.left && x < item.right && y >= item.top && y < item.bottom
+      return index if point_in?(item, x, y)
+
+      index += 1
     end
-    -1
+    restart = menu_restart_rect
+    point_in?(restart, x, y) ? RubyOS.app_names.size : -1
   end
 
   def hover_menu(index)
     return if index == @menu_hot
 
+    old_page = menu_page
+    @menu_page = index / menu_per_page if index >= 0 && index < RubyOS.app_names.size
+    if @menu_open && @menu_page != old_page
+      @menu_hot = index
+      damage_menu
+      return
+    end
     damage_rect(menu_item_rect(@menu_hot)) if @menu_hot >= 0
     @menu_hot = index
     damage_rect(menu_item_rect(index)) if index >= 0
@@ -138,6 +204,15 @@ class WM
 
   # true when the click was used up by the open start menu
   def menu_consumed?(x, y)
+    if menu_pager_visible?
+      if point_in?(menu_pager_prev_rect, x, y)
+        menu_page_step(-1)
+        return true
+      elsif point_in?(menu_pager_next_rect, x, y)
+        menu_page_step(1)
+        return true
+      end
+    end
     item = menu_item_at(x, y)
     if item >= 0
       toggle_menu
@@ -160,16 +235,20 @@ class WM
     when 'home' then hover_menu(0)
     when 'end' then hover_menu(menu_items - 1)
     when 'enter' then menu_enter
-    when 'right' then hover_menu_column(MENU_ROWS)
-    when 'left' then hover_menu_column(-MENU_ROWS)
+    when 'right' then hover_menu_column(menu_rows)
+    when 'left' then hover_menu_column(-menu_rows)
+    when 'pgdn', 'pagedown' then menu_page_step(1)
+    when 'pgup', 'pageup' then menu_page_step(-1)
     else menu_letter(event)
     end
   end
 
   # Left and Right: the same row of the next column, if there is an app there
   def hover_menu_column(step)
+    return unless @menu_hot >= 0 && @menu_hot < RubyOS.app_names.size
+
     index = @menu_hot + step
-    hover_menu(index) if @menu_hot >= 0 && index >= 0 && index < RubyOS.app_names.size
+    hover_menu(index) if index >= menu_first_index && index < menu_last_index
   end
 
   def menu_enter
@@ -199,21 +278,69 @@ class WM
 
   # ---- desktop icons ----
 
-  # the tile of desktop icon number index; icons fill columns top to bottom
+  def icon_rows = (bar_top - 18) / ICON_ROW
+  def icon_columns = [((@w - 18 - ICON_TILE_W) / ICON_COLUMN) + 1, 1].max
+  def icons_per_page = icon_rows * icon_columns
+
+  def icon_page_count
+    count = (RubyOS.desktop_names.size + icons_per_page - 1) / icons_per_page
+    count < 1 ? 1 : count
+  end
+
+  def icon_page
+    @icon_page = 0 if @icon_page < 0 || @icon_page >= icon_page_count
+    @icon_page
+  end
+
+  # the tile of desktop icon number index on the current page; icons fill columns top to bottom
   def icon_tile(index)
-    rows = (bar_top - 18) / ICON_ROW
-    left = 18 + ((index / rows) * ICON_COLUMN)
-    top = 12 + ((index % rows) * ICON_ROW)
+    slot = index - (icon_page * icons_per_page)
+    left = 18 + ((slot / icon_rows) * ICON_COLUMN)
+    top = 12 + ((slot % icon_rows) * ICON_ROW)
     Rect.new(left, top, left + ICON_TILE_W, top + ICON_TILE_H)
   end
 
   # where the desktop is free of icons
-  def icons_right = icon_tile(RubyOS.desktop_names.size - 1).right + 8
+  def icons_right
+    names = RubyOS.desktop_names
+    return 16 if names.empty?
+
+    last = [(icon_page + 1) * icons_per_page, names.size].min - 1
+    icon_tile(last).right + 8
+  end
+
+  def icon_pager_visible? = icon_page_count > 1
+
+  def icon_pager_rect
+    Rect.new((@w - ICON_PAGER_W) / 2, bar_top - ICON_PAGER_H - 4, (@w + ICON_PAGER_W) / 2, bar_top - 4)
+  end
+
+  def icon_pager_prev_rect
+    rect = icon_pager_rect
+    Rect.new(rect.left, rect.top, rect.left + ICON_PAGER_BUTTON_W, rect.bottom)
+  end
+
+  def icon_pager_next_rect
+    rect = icon_pager_rect
+    Rect.new(rect.right - ICON_PAGER_BUTTON_W, rect.top, rect.right, rect.bottom)
+  end
+
+  def icon_page_step(step)
+    return if icon_page_count <= 1
+
+    @icon_page = (icon_page + step) % icon_page_count
+    @hot_icon = -1
+    damage_all
+  end
 
   def icon_at(x, y)
-    RubyOS.desktop_names.size.times do |index|
+    index = icon_page * icons_per_page
+    last = [index + icons_per_page, RubyOS.desktop_names.size].min
+    while index < last
       tile = icon_tile(index)
-      return index if x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom
+      return index if point_in?(tile, x, y)
+
+      index += 1
     end
     -1
   end

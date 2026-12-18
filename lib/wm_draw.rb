@@ -182,15 +182,36 @@ class WM
 
   # ---- desktop icons ----
   def draw_icons(back)
-    RubyOS.desktop_names.each_with_index do |name, index|
+    names = RubyOS.desktop_names
+    index = icon_page * icons_per_page
+    last = [index + icons_per_page, names.size].min
+    while index < last
       tile = icon_tile(index)
-      next if hidden?(tile, 0)
-
-      app = RubyOS.sample(name)
-      back.rrect(tile.left, tile.top, tile.width, tile.height, 10, 0x30FFFFFF) if index == @hot_icon
-      WM.draw_icon(back, tile.left + 20, tile.top + 6, ICON, app.icon_color, app.icon_glyph)
-      back.text_center(tile.left, tile.top + ICON + 10, tile.width, 18, name, 0xFFFFFFFF, Gfx::SMALL)
+      unless hidden?(tile, 0)
+        app = RubyOS.sample(names[index])
+        back.rrect(tile.left, tile.top, tile.width, tile.height, 10, 0x30FFFFFF) if index == @hot_icon
+        WM.draw_icon(back, tile.left + 20, tile.top + 6, ICON, app.icon_color, app.icon_glyph)
+        back.text_center(tile.left, tile.top + ICON + 10, tile.width, 18, names[index], 0xFFFFFFFF, Gfx::SMALL)
+      end
+      index += 1
     end
+    draw_icon_pager(back)
+  end
+
+  def draw_icon_pager(back)
+    return unless icon_pager_visible?
+
+    rect = icon_pager_rect
+    return if hidden?(rect, 0)
+
+    prev = icon_pager_prev_rect
+    nxt = icon_pager_next_rect
+    back.rrect(rect.left, rect.top, rect.width, rect.height, 9, 0xCC18192A)
+    back.rrect_line(rect.left, rect.top, rect.width, rect.height, 9, 0x40FFFFFF)
+    back.text_center(prev.left, prev.top, prev.width, prev.height, '<', Theme::TEXT, Gfx::UI)
+    back.text_center(prev.right, rect.top, nxt.left - prev.right, rect.height,
+                     "#{icon_page + 1}/#{icon_page_count}", Theme::TEXT, Gfx::SMALL)
+    back.text_center(nxt.left, nxt.top, nxt.width, nxt.height, '>', Theme::TEXT, Gfx::UI)
   end
 
   # an app's icon: a rounded square in its color with its glyph
@@ -280,11 +301,32 @@ class WM
     draw_glass_panel(back, menu, 14, 0xC818192A, 140)
     back.text(menu.left + 20, menu.top + 18, 'RubyOS', Theme::TEXT, Gfx::TITLE)
     back.text(menu.left + 130, menu.top + 26, 'everything here is Ruby', Theme::DIM, Gfx::SMALL)
-    RubyOS.app_names.each_with_index { |name, index| draw_menu_app(back, name, index) }
-    restart = menu_item_rect(menu_items - 1)
+    index = menu_first_index
+    last = menu_last_index
+    while index < last
+      draw_menu_app(back, RubyOS.app_names[index], index)
+      index += 1
+    end
+    restart = menu_restart_rect
     back.fill(menu.left + 16, restart.top - 8, menu.width - 32, 1, 0x30FFFFFF)
-    back.rrect(restart.left, restart.top, restart.width, restart.height, 8, 0x30FFFFFF) if @menu_hot == menu_items - 1
+    if @menu_hot == RubyOS.app_names.size
+      back.rrect(restart.left, restart.top, restart.width, restart.height, 8, 0x30FFFFFF)
+    end
     back.text(restart.left + 14, restart.top + 9, 'Restart', Theme::DIM, Gfx::UI)
+    draw_menu_pager(back)
+  end
+
+  def draw_menu_pager(back)
+    return unless menu_pager_visible?
+
+    rect = menu_pager_rect
+    prev = menu_pager_prev_rect
+    nxt = menu_pager_next_rect
+    back.rrect(rect.left, rect.top, rect.width, rect.height, 8, 0x20FFFFFF)
+    back.text_center(prev.left, prev.top, prev.width, prev.height, '<', Theme::TEXT, Gfx::UI)
+    back.text_center(prev.right, rect.top, nxt.left - prev.right, rect.height,
+                     "#{menu_page + 1}/#{menu_page_count}", Theme::TEXT, Gfx::SMALL)
+    back.text_center(nxt.left, nxt.top, nxt.width, nxt.height, '>', Theme::TEXT, Gfx::UI)
   end
 
   def draw_menu_app(back, name, index)
