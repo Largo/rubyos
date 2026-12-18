@@ -28,6 +28,13 @@ class HDAudio < SoundCard
   AMD_MISC_CONTROL = 0x40 # byte 0x42, bit 1: snoop
   AMD_SNOOP = 0x02 << 16
 
+  # PCI power management: firmware may leave a controller it didn't use asleep (D3)
+  HAS_CAPABILITY_LIST = 1 << 20 # in the status half of register 4
+  FIRST_CAPABILITY = 0x34
+  POWER_MANAGEMENT = 0x01
+  POWER_STATE_BITS = 0x03 # in the control register after the capability's header; 0 is D0
+  WAKE_TICKS = 2 # the spec asks for 10 ms from D3 to D0
+
   GLOBAL_CAPABILITIES = 0x00
   STREAMS = 0x80
   STREAM_BYTES = 0x20
@@ -123,7 +130,7 @@ class HDAudio < SoundCard
     allocate_dma_memory
     return false unless dma_memory?
 
-    controllers.each { |device| return true if try_controller(device) }
+    controllers.each { |device| return true if controller_ready?(device) }
     false
   end
 
@@ -136,7 +143,9 @@ class HDAudio < SoundCard
 
   def dma_memory? = @buffers != 0 && @descriptors != 0 && @link.memory?
 
-  def try_controller(device)
+  # Sets up the controller at device: true when a codec on it has outputs
+  def controller_ready?(device)
+    wake_up(device)
     registers = register_address(device)
     return false if registers == 0
 
@@ -156,6 +165,31 @@ class HDAudio < SoundCard
     codecs.each { |codec| codec.connect(STREAM_TAG, @format) }
     fill_descriptors
     true
+  end
+
+  # puts the controller in power state D0, by its power management capability
+  def wake_up(device)
+    return if (PCI.read(device, 4) & HAS_CAPABILITY_LIST) == 0
+
+    at = PCI.read(device, FIRST_CAPABILITY) & 0xFC
+    hops = 0
+    while at != 0 && hops < 48 # the list is short; the limit ends a broken one
+      header = PCI.read(device, at)
+      return leave_sleep(device, at + 4) if (header & 0xFF) == POWER_MANAGEMENT
+
+      at = (header >> 8) & 0xFC
+      hops += 1
+    end
+  end
+
+  def leave_sleep(device, control)
+    state = PCI.read(device, control)
+    return if (state & POWER_STATE_BITS) == 0
+
+    PCI.write(device, control, state & ~POWER_STATE_BITS & 0xFFFFFFFF)
+    deadline = HW.hw_ticks + WAKE_TICKS
+    polls = 0
+    polls += 1 while HW.hw_ticks < deadline && polls < HDALink::MAX_POLLS
   end
 
   # the controller's memory: BAR 0, 32 or 64 bits wide; 0 when unassigned

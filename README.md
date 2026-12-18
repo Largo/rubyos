@@ -23,7 +23,7 @@ mouse pointer. Double-click an icon or use the start menu.
 | Terminal | A shell with history (↑ ↓), line editing, Tab completion and scrollback; `help` explains each command, `run FILE` runs a Ruby file, `install FILE` puts a live app into the start menu, `irb` is a prompt on the running kernel; `ping`, `host`, `curl`, `weather` and `ntp` use the network, and `tcpdump` prints its packets as they pass |
 | Code | A Ruby editor: syntax highlighting (also across lines: heredocs, `=begin`, open strings), auto-indent, brackets that close and show their partner, find (Ctrl+F), go to line (Ctrl+G), undo and redo. **F5** runs the file with Fluxpinel and shows the output, the result or the error; a file with an app in it gets a window ([Live apps](#live-apps)). In the browser, **F8** copies a [share link](#share-links) to the program |
 | Files | Lists, previews, sorts, renames, duplicates and deletes files; `.rb` files open in Code, `.paint` files in Paint |
-| Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and an AC97 sound card driver, both in Ruby; repeat and shuffle |
+| Music | A player for eight public-domain tunes in two to four voices, played by a synthesizer and a sound card driver (AC97 or Intel HD Audio), both in Ruby; repeat and shuffle |
 | Calculator | With operator precedence, parentheses and percent as on a pocket calculator (200 + 10 % = 220), by its own parser; a history of results to use again |
 | System Monitor | Memory, a CPU-busy estimate, tasks with their CPU share (and End task), PCI devices and the kernel log |
 | Clock | An analog clock, a calendar, a stopwatch, a timer with presets and an alarm |
@@ -174,7 +174,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
 | `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
-| `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
+| `lib/sound_card.rb`, `lib/ac97.rb`, `lib/hd_audio.rb`, `lib/hda_link.rb`, `lib/hda_codec.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound: what players need from a card and which card is used, the AC97 and Intel HD Audio drivers, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
@@ -278,7 +278,7 @@ start it once more, with your files still on its disk. To set a VM up by hand in
 | Network adapter | Intel PRO/1000 MT Desktop (82540EM), NAT | RubyOS has no driver for the PCnet card VirtualBox picks for "Other" |
 | Hard disk | on an IDE controller | RubyOS has no SATA driver: on SATA it boots, but files stay in memory |
 | CD | `rubyos.iso`, on the IDE controller too | |
-| Audio | ICH AC97 | |
+| Audio | ICH AC97 | Intel HD Audio plays too |
 | EFI | off | |
 
 Tested with VirtualBox 7.2 on Linux, headless: the desktop, keyboard, sound (VirtualBox played the
@@ -448,7 +448,13 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   that started the tour also unlocked the page's sound; the plasma draws coarser cells on a slow machine.
 - The timer and the alarm show a notification and make no sound.
 - The volume slider sets the AC97 master volume register with a curve tuned for QEMU, which scales
-  the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end.
+  the sound linearly; a real codec takes 1.5 dB per step and will sound quieter at the low end. On
+  HD Audio it sets the DAC's amplifier, in even steps up to 0 dB.
+- The HD Audio driver has been tried in QEMU (`intel-hda` and `ich9-intel-hda` with `hda-duplex`,
+  `hda-output`, `hda-micro`) and VirtualBox (its SigmaTel codec), not on a real PC. It plays on every
+  output pin at once (speakers do not go quiet when headphones are plugged in), finds controllers
+  behind PCI bridges, and skips HDMI-only controllers; laptops whose speaker amplifier hangs on a
+  codec GPIO pin, or controllers that only work through a DSP, stay silent.
 - System Monitor's CPU share per task counts 10 ms timer ticks, so short steps are under-counted, and
   all windows are one task (`desktop`).
 - Code's bracket matching and auto-closing do not know strings from code, and its highlighter follows
