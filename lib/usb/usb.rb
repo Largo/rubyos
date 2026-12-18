@@ -26,7 +26,7 @@ module Usb
         Serial.log "usb: xHCI at #{controller.location} did not start"
         next
       end
-      Serial.log "usb: xHCI at #{controller.location}, #{controller.port_count} ports"
+      Serial.log "usb: xHCI at #{controller.description}"
       @controllers << controller
       (1..controller.port_count).each { |port| root_port_changed(controller, port) }
     end

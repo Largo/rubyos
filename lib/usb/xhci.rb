@@ -100,7 +100,12 @@ class Xhci
     @waiting = [] # events that came while a command waited for its own
   end
 
-  # where the controller sits on PCI, as "00:14.0"
+  # for the log: where the controller sits on PCI, as "00:14.0", and what it is like
+  def description
+    format('%s, %d ports, %d-byte contexts, %d scratchpad pages', location, @port_count, @context_bytes,
+           scratchpad_pages)
+  end
+
   def location = format('%02x:%02x.%d', @pci_device >> 8, (@pci_device >> 3) & 31, @pci_device & 7)
 
   # Takes the controller from the firmware, resets it and starts it. False
@@ -321,9 +326,13 @@ class Xhci
 
   # pages the controller keeps its own state in; entry 0 of the context
   # table points at their list
-  def scratchpad_ready?
+  def scratchpad_pages
     params = HW.hw_peek32(@base + STRUCTURE_PARAMS_2)
-    pages = (((params >> 21) & 0x1F) << 5) | ((params >> 27) & 0x1F)
+    (((params >> 21) & 0x1F) << 5) | ((params >> 27) & 0x1F)
+  end
+
+  def scratchpad_ready?
+    pages = scratchpad_pages
     return true if pages == 0
 
     list = HW.hw_dma(pages * 8)
