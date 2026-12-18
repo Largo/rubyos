@@ -177,7 +177,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
-| `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
+| `lib/disk.rb`, `lib/ata.rb`, `lib/ahci.rb`, `lib/nvme.rb`, `lib/rubyfs.rb`, `lib/files.rb` | Disk drivers (IDE, SATA, NVMe) and the choice of disk, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
 | `lib/xray_data.rb`, `lib/xray_pack.rb`, `tools/xray*` | What the build knows about the compiled kernel, for the X-ray app ([docs/XRAY.md](docs/XRAY.md)) |
 | `apps/` | The apps |
@@ -276,8 +276,8 @@ start it once more, with your files still on its disk. To set a VM up by hand in
 | Memory | 512 MB | |
 | Graphics controller | VMSVGA or VBoxVGA | VBoxSVGA has not been tried |
 | Network adapter | Intel PRO/1000 MT Desktop (82540EM), NAT | RubyOS has no driver for the PCnet card VirtualBox picks for "Other" |
-| Hard disk | on an IDE controller | RubyOS has no SATA driver: on SATA it boots, but files stay in memory |
-| CD | `rubyos.iso`, on the IDE controller too | |
+| Hard disk | on a SATA (AHCI) controller; IDE and NVMe work too | |
+| CD | `rubyos.iso`, on the SATA (or IDE) controller | |
 | Audio | ICH AC97 | |
 | EFI | off | |
 
@@ -423,7 +423,7 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   no longer loads is left out of the start menu; its name there changes only at `install` or at boot.
 - Windows are drawn whole while they are dragged or resized: under CPU emulation that is some
   tens of milliseconds a step for a large window. A full-screen redraw takes about 0.1 s.
-- Files are kept on the first IDE disk (`build/disk.img`), in RubyOS's own format; all of them
+- Files are kept on a disk (`build/disk.img`; IDE, SATA or NVMe) in RubyOS's own format; all of them
   are held in memory too. No directories, at most 128 files and 64 MB. A change reaches the disk
   a moment after it is made: `reboot` and Restart wait for that, switching QEMU off does not.
   Without a disk, files are lost on reboot. In the browser the disk is kept in that browser's storage
