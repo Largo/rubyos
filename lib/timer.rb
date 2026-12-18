@@ -21,6 +21,8 @@ module SystemTimer
   MAX_COUNT = 0xFFFFFFFF
   CALIBRATION_DIVISOR = 10 # the reference clocks are watched for a tenth of a second
   PAIR_TRIES = 8
+  RTC_SECONDS = 4 # tries at most to measure a second of the CMOS clock
+  RTC_PRECISION = 5000 # a second is good when known to 1/5000 (200 µs)
   MULTIBOOT_HAS_COMMAND_LINE = 0x04
 
   @source = 'PIT'
@@ -141,22 +143,41 @@ module SystemTimer
     [best_value, best_count]
   end
 
-  # the local APIC's counts in one second of the CMOS clock, from one change of its seconds to the next
+  # The local APIC's counts in one second of the CMOS clock, from one change
+  # of its seconds to the next. Where a change was seen late (the firmware or
+  # an emulator took the processor away between two reads), the second is
+  # measured again, a few times at most; the most exact one counts.
   def self.measured_by_rtc
     return 0 if Acpi.no_cmos_clock? || !CmosRtc.running?
 
     LocalApic.start_counting
-    first = apic_count_at_next_second
-    second = first < 0 ? -1 : apic_count_at_next_second
-    return 0 if second < 0
+    start, start_doubt = apic_count_at_next_second
+    best = 0
+    best_doubt = 0
+    RTC_SECONDS.times do
+      break if start < 0
 
-    report('CMOS clock', (first - second) / HZ)
+      finish, finish_doubt = apic_count_at_next_second
+      break if finish < 0
+
+      second = start - finish
+      doubt = start_doubt + finish_doubt
+      if best == 0 || doubt < best_doubt
+        best = second
+        best_doubt = doubt
+      end
+      break if best_doubt * RTC_PRECISION <= best
+
+      start = finish
+      start_doubt = finish_doubt
+    end
+    best == 0 ? 0 : report('CMOS clock', best / HZ)
   end
 
   # The local APIC's count when the CMOS clock's seconds change next (when
-  # its update ends): the middle of its counts at the last read of the
-  # seconds before and the first after. -1 if they don't change in
-  # CmosRtc::SECOND_WAIT reads.
+  # its update ends), and how uncertain that is: the change lies between
+  # two reads of the seconds, and the count given is the middle of the
+  # counts at those reads. -1 if they don't change in CmosRtc::SECOND_WAIT reads.
   def self.apic_count_at_next_second
     CmosRtc.wait_for_update
     seconds = CmosRtc.raw(CmosRtc::SECONDS)
@@ -165,12 +186,12 @@ module SystemTimer
     while reads < CmosRtc::SECOND_WAIT
       changed = !CmosRtc.updating? && CmosRtc.raw(CmosRtc::SECONDS) != seconds
       count = LocalApic.read(LocalApic::CURRENT_COUNT)
-      return (before + count) / 2 if changed
+      return [(before + count) / 2, before - count] if changed
 
       before = count
       reads += 1
     end
-    -1
+    [-1, 0]
   end
 
   # "auto", or what "timer=" on the kernel's command line says
