@@ -264,7 +264,7 @@ qemu-system-x86_64 -m 512 -cdrom rubyos.iso -vga std -audiodev sdl,id=snd -devic
 `grub-common`, `xorriso` and `mtools`). The image boots by BIOS and by UEFI, from a CD or written as it is
 to a USB stick (`dd if=rubyos.iso of=/dev/sdX bs=4M`). GRUB hands the kernel the firmware's framebuffer
 where there is no Bochs display interface (`lib/screen.rb`). It is tested in QEMU (BIOS and UEFI) and
-VirtualBox, not yet on a real PC. `poc/pcboot.sh` boots it in QEMU on machines that look like a PC.
+VirtualBox, not yet on a real PC. `tools/qemu-pc.sh` boots it in QEMU on machines that look like a PC.
 
 ### In VirtualBox
 
