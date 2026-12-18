@@ -103,7 +103,7 @@ class E1000 < NetworkCard
 
   def initialize
     super
-    @device = PCIBuses.find(VENDOR, CLASSIC_IDS + EXPRESS_IDS + CHIPSET_IDS + QUEUES_IDS, NETWORK)
+    @device = PCI.find_any(VENDOR, CLASSIC_IDS + EXPRESS_IDS + CHIPSET_IDS + QUEUES_IDS, NETWORK)
     @family = present? ? family_of(PCI.read(@device, 0) >> 16) : CLASSIC
     @registers = 0
     @receive_register = @family == QUEUES ? QUEUE_RECEIVE_RING : RECEIVE_RING
@@ -192,7 +192,7 @@ class E1000 < NetworkCard
   # A card with no address for its registers, or one that does not answer
   # (switched off, or asleep), is left alone: the system boots without it.
   def set_up_card
-    address = PCIBuses.memory_address(@device, 0)
+    address = PCI.memory_region(@device, 0)
     @registers = address == 0 ? 0 : map_registers(address)
     if @registers == 0
       @device = -1

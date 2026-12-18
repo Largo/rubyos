@@ -9,9 +9,7 @@
 # memory pieces (PRDT) to move, then sets the slot's bit in the port's
 # command-issue register and polls until the controller clears it.
 class AhciController
-  CLASS = 0x01
-  SUBCLASS = 0x06
-  INTERFACE = 0x01
+  CLASS_CODE = 0x010601 # mass storage, SATA, AHCI
   ABAR = 5
   REGISTER_BYTES = 0x1100
 
@@ -46,10 +44,10 @@ class AhciController
   def write(register, value) = HW.hw_poke32(@registers + register, value)
 
   def find_disks
-    address = PCIBus.memory_bar(@location, ABAR)
+    address = PCI.memory_region(@location, ABAR)
     return if address == 0
 
-    PCIBus.enable_polled(@location)
+    PCI.enable_polled(@location)
     @registers = HW.hw_map(address, REGISTER_BYTES)
     return if read(CAPABILITIES) == 0xFFFF_FFFF
 

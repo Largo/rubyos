@@ -13,7 +13,6 @@ module HW
   def self.ffi_func(*) = nil
 end
 require_relative '../lib/hw'
-require_relative '../lib/pci_buses'
 require_relative '../lib/network_card'
 require_relative '../lib/rtl8139'
 require_relative '../lib/e1000'
@@ -198,6 +197,8 @@ class NetworkCardsTest < Minitest::Test
   def setup
     @pc = PretendPC.new
     HW.pc = @pc
+    PCI.instance_variable_set(:@scanned, false) # PCI.devices looks once; each test is a new PC
+    PCI.instance_variable_set(:@devices, [])
     @pc.add_function(0, { 0x00 => 0x29C08086, 0x08 => 0x06000000 }) # a host bridge
     @pc.add_function(BRIDGE, { 0x00 => 0xA3388086, 0x08 => 0x06040000, 0x0C => 0x00810000, 0x18 => 0x00020200 })
   end
@@ -213,15 +214,15 @@ class NetworkCardsTest < Minitest::Test
 
   def test_devices_behind_bridges_are_found
     add_realtek
-    assert_equal [0, BRIDGE, CARD], PCIBuses.devices
-    assert_equal CARD, PCIBuses.find(0x10EC, [0x8168], 2)
-    assert_equal(-1, PCIBuses.find(0x10EC, [0x8168], 3)) # not a display
-    assert_equal REGISTERS, PCIBuses.first_memory_address(CARD)
+    assert_equal [0, BRIDGE, CARD], PCI.devices
+    assert_equal CARD, PCI.find_any(0x10EC, [0x8168], 2)
+    assert_equal(-1, PCI.find_any(0x10EC, [0x8168], 3)) # not a display
+    assert_equal REGISTERS, PCI.memory_bar(CARD)
   end
 
-  def test_a_bridge_that_points_back_is_not_followed_twice
+  def test_a_bridge_that_points_back_is_listed_once
     @pc.add_function(CARD, { 0x00 => 0xA3398086, 0x08 => 0x06040000, 0x18 => 0x00020201 }) # to bus 2 again
-    assert_equal [0, BRIDGE, CARD], PCIBuses.devices
+    assert_equal [0, BRIDGE, CARD], PCI.devices
   end
 
   def test_the_realtek_card_is_set_up

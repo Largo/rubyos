@@ -113,7 +113,7 @@ class Xhci
   def started?
     return false unless @commands.allocated? && @events.allocated?
 
-    registers = XhciPci.memory_base(@pci_device)
+    registers = PCI.memory_region(@pci_device, 0)
     return false if registers == 0 # the firmware gave it no address
 
     PCI.enable(@pci_device)

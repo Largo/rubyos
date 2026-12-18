@@ -66,38 +66,8 @@ class HDAudio < SoundCard
   RING_FRAMES = RING_BYTES / 4
   STREAM_TICKS = 10
 
-  # every HD Audio controller, on bus 0 and the buses behind its bridges
-  def self.controllers
-    found = []
-    buses = [0]
-    index = 0
-    while index < buses.size
-      scan_bus(buses[index], found, buses)
-      index += 1
-    end
-    found
-  end
-
-  # A device is bus * 256 + slot * 8 + function, as PCI.read takes it.
-  def self.scan_bus(bus, found, buses)
-    32.times do |slot|
-      first = (bus << 8) | (slot << 3)
-      next if PCI.read(first, 0) == 0xFFFFFFFF
-
-      functions = (PCI.read(first, 0x0C) >> 23) & 1 == 1 ? 8 : 1
-      functions.times { |function| scan_function(first + function, found, buses) }
-    end
-  end
-
-  def self.scan_function(device, found, buses)
-    return if PCI.read(device, 0) == 0xFFFFFFFF
-
-    found << device if (PCI.read(device, 8) >> 16) == ((AUDIO << 8) | HD_AUDIO)
-    return unless (PCI.read(device, 0x0C) >> 16) & 0x7F == 1 # a bridge to another bus
-
-    secondary = (PCI.read(device, 0x18) >> 8) & 0xFF
-    buses << secondary if secondary > 0 && !buses.include?(secondary) && buses.size < 64
-  end
+  # every HD Audio controller, on any bus
+  def self.controllers = PCI.all_of_subclass((AUDIO << 8) | HD_AUDIO)
 
   def initialize
     super
@@ -193,14 +163,7 @@ class HDAudio < SoundCard
   end
 
   # the controller's memory: BAR 0, 32 or 64 bits wide; 0 when unassigned
-  def register_address(device)
-    low = PCI.read(device, 0x10)
-    return 0 if (low & 1) == 1 # ports, not memory
-
-    address = low & 0xFFFFFFF0
-    address |= PCI.read(device, 0x14) << 32 if ((low >> 1) & 3) == 2
-    address
-  end
+  def register_address(device) = PCI.memory_region(device, 0)
 
   def allow_snooping(device)
     vendor = PCI.read(device, 0) & 0xFFFF

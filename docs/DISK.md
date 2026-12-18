@@ -8,7 +8,7 @@ RubyOS keeps its files on a disk: an IDE disk, a SATA disk or an NVMe SSD. All o
 | `lib/ata.rb` | `AtaDisk`: the IDE driver. PIO mode, LBA28, polling (no interrupt): IDENTIFY, READ SECTORS, WRITE SECTORS, CACHE FLUSH on ports `0x1F0`–`0x1F7` and `0x3F6` |
 | `lib/ahci.rb` | `AhciController`, `AhciDisk`: SATA through an AHCI controller (PCI class 01:06:01), polled: BIOS/OS handoff, the firmware's command engine stopped, IDENTIFY, READ/WRITE DMA EXT, FLUSH CACHE EXT, one command slot. CD drives and disks of 4096-byte sectors are left alone |
 | `lib/nvme.rb` | `NvmeDisk`: an NVMe controller (PCI class 01:08:02), polled: reset, admin queues, Identify, one I/O queue pair, Read, Write, Flush; the first active namespace, blocks of 512 to 4096 bytes |
-| `lib/pci_bus.rb` | `PCIBus`: PCI devices on every bus, following bridges (an SSD on a real PC sits behind one) |
+| `lib/hw.rb` (`PCI`) | PCI devices on every bus (an SSD on a real PC sits behind a bridge, on a bus of its own) |
 | `lib/rubyfs.rb` | `RubyFS`: the format below |
 | `lib/files.rb` | `FileStore` (`RubyOS.files`): the files in memory, and when they go to the disk |
 

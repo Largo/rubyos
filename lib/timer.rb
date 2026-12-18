@@ -221,13 +221,24 @@ module SystemTimer
 
   # Microseconds since boot: the ticks, and how far the local APIC has counted
   # into the current one. (PreciseTime does the same with the PIT.)
+  # (A plain while loop: with loop and return inside, Spinel could not tell
+  # the result is an Integer once PreciseTime returned it too.)
   def self.micros
-    loop do
+    tick = HW.hw_ticks
+    into_tick = counts_into_tick
+    while HW.hw_ticks != tick # an interrupt in between: the count belongs to another tick
       tick = HW.hw_ticks
-      into_tick = (@apic_count - LocalApic.read(LocalApic::CURRENT_COUNT)).clamp(0, @apic_count)
-      # an interrupt in between: the count belongs to another tick, read again
-      return (tick * 10_000) + (into_tick * 10_000 / @apic_count) if HW.hw_ticks == tick
+      into_tick = counts_into_tick
     end
+    (tick * 10_000) + (into_tick * 10_000 / @apic_count)
+  end
+
+  # how far the local APIC has counted down into the current tick
+  def self.counts_into_tick
+    counted = @apic_count - LocalApic.read(LocalApic::CURRENT_COUNT)
+    return 0 if counted < 0
+
+    counted > @apic_count ? @apic_count : counted
   end
 end
 

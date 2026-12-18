@@ -11,9 +11,7 @@
 #
 # RubyOS uses the first namespace (the controller's first disk).
 class NvmeDisk < DmaDisk
-  CLASS = 0x01
-  SUBCLASS = 0x08
-  INTERFACE = 0x02
+  CLASS_CODE = 0x010802 # mass storage, non-volatile memory, NVMe
   REGISTER_BYTES = 0x2000
 
   # registers
@@ -102,10 +100,10 @@ class NvmeDisk < DmaDisk
   # first namespace and makes the I/O queues. Leaves @blocks at 0 when any
   # step fails.
   def set_up
-    address = PCIBus.memory_bar(@location, 0)
+    address = PCI.memory_region(@location, 0)
     return if address == 0
 
-    PCIBus.enable_polled(@location)
+    PCI.enable_polled(@location)
     @registers = HW.hw_map(address, REGISTER_BYTES)
     capabilities = register64(CAPABILITIES)
     return if capabilities & 0xFFFF_FFFF == 0xFFFF_FFFF

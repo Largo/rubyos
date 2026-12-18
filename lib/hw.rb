@@ -250,6 +250,31 @@ module PCI
     -1
   end
 
+  # the first device of this vendor with one of these ids and of this class
+  # (such as 2 for network cards), or -1
+  def self.find_any(vendor, ids, wanted)
+    devices.each do |device|
+      id = read(device, 0)
+      next unless (id & 0xFFFF) == vendor && ids.include?(id >> 16)
+      return device if (read(device, 8) >> 24) == wanted
+    end
+    -1
+  end
+
+  # Every device of this class, subclass and programming interface (such as
+  # 0x010802, NVMe), on any bus, in bus order.
+  def self.all_of(class_code) = matching(class_code, 8)
+
+  # every device of this class and subclass (such as 0x0403, HD Audio)
+  def self.all_of_subclass(class_and_subclass) = matching(class_and_subclass, 16)
+
+  # the devices whose class register, shifted right by this much, is wanted
+  def self.matching(wanted, shift)
+    found = []
+    devices.each { |device| found << device if (read(device, 8) >> shift) == wanted }
+    found
+  end
+
   # The address of the device's first memory region. Graphics cards differ in
   # which register holds their video memory: QEMU's and VirtualBox's own in
   # the first, the VMware card VirtualBox also offers in the second.
@@ -279,6 +304,13 @@ module PCI
     address | (read(device, 0x10 + ((n + 1) * 4)) << 32)
   end
 
+  # the address of memory region n, which may lie above 4 GB; 0 when the
+  # register holds I/O ports or the firmware left it unset
+  def self.memory_region(device, n)
+    low = read(device, 0x10 + (n * 4))
+    low.anybits?(1) ? 0 : memory_address(device, n, low)
+  end
+
   # base address register n (its address; for an I/O BAR, the port)
   def self.bar(device, n)
     v = read(device, 0x10 + (n * 4))
@@ -288,6 +320,12 @@ module PCI
   # lets the device answer I/O and memory accesses and do DMA
   def self.enable(device)
     write(device, 4, read(device, 4) | 7)
+  end
+
+  # Memory access and DMA on, the device's interrupt off: the storage drivers
+  # poll, and an interrupt nobody handles must not fire.
+  def self.enable_polled(device)
+    write(device, 4, (read(device, 4) & 0xFFFF) | 0x0406)
   end
 
   def self.scan

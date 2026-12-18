@@ -57,7 +57,7 @@ class Rtl8169 < NetworkCard
 
   def initialize
     super
-    @device = PCIBuses.find(VENDOR, IDS, NETWORK)
+    @device = PCI.find_any(VENDOR, IDS, NETWORK)
     @registers = 0
     @receive_ring = 0
     @receive_buffers = 0
@@ -130,7 +130,7 @@ class Rtl8169 < NetworkCard
   # (the I/O ports have the same, but firmware need not give a card ports).
   # A card without the region, or one that does not answer, is left alone.
   def set_up_card
-    address = PCIBuses.first_memory_address(@device)
+    address = PCI.memory_bar(@device)
     if address == 0
       @device = -1
       return

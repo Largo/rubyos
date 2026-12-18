@@ -161,10 +161,12 @@ class UsbKeyboard
   end
 
   def modifier_changes(modifiers, out)
-    MODIFIERS.each_with_index do |code, bit|
+    bit = 0
+    while bit < MODIFIERS.size
       was = (@modifiers >> bit) & 1
       now = (modifiers >> bit) & 1
-      scancode(code, now == 1 ? 0 : RELEASED, out) if was != now
+      scancode(MODIFIERS[bit], now == 1 ? 0 : RELEASED, out) if was != now
+      bit += 1
     end
     @modifiers = modifiers
   end

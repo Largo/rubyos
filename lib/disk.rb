@@ -53,10 +53,10 @@ class Disk
     found = []
     ide = AtaDisk.new
     found << ide if ide.present?
-    PCIBus.find_all(AhciController::CLASS, AhciController::SUBCLASS, AhciController::INTERFACE).each do |location|
+    PCI.all_of(AhciController::CLASS_CODE).each do |location|
       AhciController.new(location).disks.each { |disk| found << disk }
     end
-    PCIBus.find_all(NvmeDisk::CLASS, NvmeDisk::SUBCLASS, NvmeDisk::INTERFACE).each do |location|
+    PCI.all_of(NvmeDisk::CLASS_CODE).each do |location|
       nvme = NvmeDisk.new(location)
       found << nvme if nvme.present?
     end

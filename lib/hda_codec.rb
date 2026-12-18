@@ -120,9 +120,11 @@ class HDACodec
 
   # Sets the volume amplifiers of the paths, 0 muting them.
   def apply_volume(percent)
-    @volume_nodes.each_with_index do |node, index|
-      gain = @volume_gains[index] * percent / 100
-      set_amplifier(node, AMPLIFIER_OUTPUT | AMPLIFIER_BOTH_SIDES | (percent == 0 ? AMPLIFIER_MUTE : gain))
+    index = 0
+    while index < @volume_nodes.size
+      gain = percent == 0 ? AMPLIFIER_MUTE : @volume_gains[index] * percent / 100
+      set_amplifier(@volume_nodes[index], AMPLIFIER_OUTPUT | AMPLIFIER_BOTH_SIDES | gain)
+      index += 1
     end
   end
 

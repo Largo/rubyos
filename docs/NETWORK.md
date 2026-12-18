@@ -29,7 +29,7 @@ At the `irb` prompt, `fetch("http://wttr.in/Tokyo?format=3")` returns the text o
 | `lib/rtl8139.rb` | The driver of the Realtek RTL8139 card, QEMU's for RubyOS. It is polled; it uses no interrupt |
 | `lib/e1000.rb` | The driver of Intel's gigabit cards, from the 82540EM (e1000, VirtualBox's "Intel PRO/1000 MT Desktop") to the 82574L, 82576, I210/I211 and the I217/I218/I219 in Intel chipsets: rings of descriptors in memory, polled too. See [the cards](#the-cards) |
 | `lib/rtl8169.rb` | The driver of the Realtek RTL8111/RTL8168, the card on most desktop boards. Untested |
-| `lib/pci_buses.rb` | Finds PCI devices on every bus, behind the bridges of PCI Express ports, where a real PC puts its network card |
+| `lib/hw.rb` (`PCI`) | Finds PCI devices on every bus, including those behind the bridges of PCI Express ports, where a real PC puts its network card |
 | `lib/net/network.rb` | Ethernet, ARP, IPv4, ICMP and UDP, and the `net` task that polls the card |
 | `lib/net/tcp.rb` | A TCP connection from RubyOS to a server: handshake, data in order, resending, closing |
 | `lib/net/dhcp.rb` | Asks for an address, the gateway and the DNS server |
@@ -121,8 +121,7 @@ What it does not do:
 ## The cards
 
 `NetworkCard.find` takes the RTL8139 if there is one, then an Intel card, then a Realtek
-RTL8111/8168. The Intel cards and the RTL8111 are found on any PCI bus; the RTL8139, as before,
-on bus 0. `ifconfig` in the Terminal names the card.
+RTL8111/8168. Every card is found on any PCI bus. `ifconfig` in the Terminal names the card.
 
 | Card | Where | Driver | Tried |
 |------|-------|--------|-------|
