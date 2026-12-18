@@ -24,6 +24,15 @@
   </header>
   <div id="stage">
     <canvas id="screen" width="1280" height="720" tabindex="0"></canvas>
+    <div id="chooser" class="chooser" role="dialog" aria-labelledby="chooser-title">
+      <h2 id="chooser-title">Choose your RubyOS experience</h2>
+      <p>Pick the viewport size that fits your display.</p>
+      <div class="choices">
+        <button type="button" data-view="desktop"><strong>Desktop</strong><span>1280 × 720</span></button>
+        <button type="button" data-view="tablet"><strong>Tablet</strong><span>768 × 1024</span></button>
+        <button type="button" data-view="mobile"><strong>Mobile</strong><span>360 × 480</span></button>
+      </div>
+    </div>
     <div id="status">Loading…</div>
   </div>
   <p class="hint">Click the screen, then use the mouse and keyboard. Double-click an icon to open an app.

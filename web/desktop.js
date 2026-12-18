@@ -4,8 +4,8 @@
 // and writes keyboard and mouse events into a ring behind it, which HostLink
 // (lib/host_link.rb) describes and the window manager polls.
 
-export const WIDTH = 1280;
-export const HEIGHT = 720;
+export let WIDTH = 1280;
+export let HEIGHT = 720;
 // HostLink's mailbox after the visible screen, in 32-bit words
 export const SIGNATURE = 0x52624F53;
 const STAGE = 4;
@@ -25,8 +25,21 @@ const ADDRESS = 4;
 const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
 const context = canvas.getContext('2d');
-const image = context.createImageData(WIDTH, HEIGHT);
-const imagePixels = new Uint32Array(image.data.buffer);
+let image;
+let imagePixels;
+
+export function configureViewport(width, height) {
+  WIDTH = width;
+  HEIGHT = height;
+  canvas.width = width;
+  canvas.height = height;
+  image = context.createImageData(width, height);
+  imagePixels = new Uint32Array(image.data.buffer);
+  const stage = document.getElementById('stage');
+  if (stage) stage.style.aspectRatio = `${width} / ${height}`;
+}
+
+configureViewport(WIDTH, HEIGHT);
 
 export function showStatus(text) {
   status.textContent = text;

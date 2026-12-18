@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 
 const SITE = process.argv[2];
 const PORT = 8937;
-const URL = `http://127.0.0.1:${PORT}/?disk=new`;
+const URL = `http://127.0.0.1:${PORT}/?disk=new&viewport=desktop`;
 const TERMINAL_ICON = [66, 46]; // on the 1280x720 screen
 const PAINT_ICON = [170, 46];
 const PAINT_FILL_TOOL = [416, 317];
@@ -80,7 +80,7 @@ async function run() {
   await page.keyboard.type('files["smoke.txt"] = "kept"\n', { delay: 20 });
   await page.waitForTimeout(2000); // the disk task writes it, the page stores the disk
 
-  await page.goto(URL.replace('?disk=new', ''));
+  await page.goto(URL.replace('?disk=new&', '?'));
   await desktopUp(page);
   await logged(page, 'On disk');
   await openPrompt(page);

@@ -2,7 +2,7 @@
 // shares its memory: desktop.js draws the screen from it and writes input
 // into it. The worker never returns to its event loop while the kernel runs,
 // so everything between the two goes through that memory.
-import { WIDTH, HEIGHT, connect, showStatus } from './desktop.js';
+import { WIDTH, HEIGHT, configureViewport, connect, showStatus } from './desktop.js';
 import { connectSound, soundLevel } from './sound.js';
 import { connectDisk, eraseDisk, loadDisk, saveDisk } from './disk.js';
 import { connectNetwork } from './net.js';
@@ -49,7 +49,14 @@ async function storedDisk() {
   return null;
 }
 
-async function boot() {
+const VIEWPORTS = {
+  desktop: { width: 1280, height: 720 },
+  tablet: { width: 768, height: 1024 },
+  mobile: { width: 360, height: 480 },
+};
+let booting = false;
+
+async function boot(width, height) {
   if (!supported()) {
     showStatus('This browser lacks JSPI or 64-bit WebAssembly memory. Try a current Chrome or Firefox, '
       + 'or the slower emulated version linked below.');
@@ -88,7 +95,31 @@ async function boot() {
     },
   });
   const disk = await storedDisk();
-  worker.postMessage({ disk }, disk ? [disk] : []);
+  worker.postMessage({ disk, width, height }, disk ? [disk] : []);
 }
 
-boot();
+function start(viewName) {
+  if (booting) return;
+  booting = true;
+  const viewport = VIEWPORTS[viewName];
+  configureViewport(viewport.width, viewport.height);
+  const chooser = document.getElementById('chooser');
+  if (chooser) chooser.hidden = true;
+  boot(viewport.width, viewport.height);
+}
+
+const query = new URLSearchParams(location.search);
+const requested = query.get('viewport');
+if (requested && Object.hasOwn(VIEWPORTS, requested)) {
+  start(requested);
+} else {
+  for (const button of document.querySelectorAll('#chooser [data-view]')) {
+    button.addEventListener('click', () => {
+      const view = button.dataset.view;
+      if (!Object.hasOwn(VIEWPORTS, view)) return;
+      query.set('viewport', view);
+      history.replaceState(null, '', `?${query}${location.hash}`);
+      start(view);
+    });
+  }
+}

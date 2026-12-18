@@ -20,6 +20,8 @@ module HW
   ffi_func :hw_key,    [], :long
   ffi_func :hw_mouse,  [], :long
   ffi_func :hw_map,    %i[long long], :long
+  ffi_func :hw_viewport_width,  [], :long
+  ffi_func :hw_viewport_height, [], :long
   ffi_func :hw_dma,    [:long], :long
   ffi_func :hw_stat,   [:long], :long
   ffi_func :hw_stdout, [], :long

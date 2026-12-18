@@ -4,6 +4,14 @@ h1 { margin: 0; color: #ff3d6e; }
 header p { margin: 4px 0 16px; color: #a49dbb; }
 #stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
 #screen { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+.chooser { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: rgba(13, 11, 20, 0.94); }
+.chooser[hidden] { display: none; }
+.chooser h2 { margin: 0; color: #ece8f6; font-size: 24px; }
+.chooser p { margin: 0 0 12px; color: #a49dbb; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.choices button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 120px; margin: 0; padding: 14px 18px; border-radius: 10px; background: #1d1929; color: #ece8f6; font: inherit; }
+.choices button:hover { border-color: #ff3d6e; background: #292234; }
+.choices button span { color: #a49dbb; font-size: 12px; }
 #stage:fullscreen { border-radius: 0; }
 #stage:fullscreen #screen { object-fit: contain; }
 #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }

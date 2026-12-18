@@ -40,8 +40,6 @@ require_relative 'apps/registry'
 
 module RubyOS
   VERSION = '0.3'.freeze
-  W = 1280
-  H = 720
 
   def self.wm = @wm
   def self.sched = @sched
@@ -115,15 +113,17 @@ module RubyOS
     HW.hw_sti
     Serial.log 'RubyOS: kernel up'
 
-    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (W * H * 4) + HostLink::SIZE)
-    Display.mode(W, H)
-    @host_link = HostLink.new(lfb, W, H)
+    width = HW.hw_viewport_width
+    height = HW.hw_viewport_height
+    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (width * height * 4) + HostLink::SIZE)
+    Display.mode(width, height)
+    @host_link = HostLink.new(lfb, width, height)
     @sched = Scheduler.new
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
-    @wm = WM.new(W, H, lfb, @host_link)
+    @wm = WM.new(width, height, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     Wallpapers.keep_default(@wm.wallpaper)

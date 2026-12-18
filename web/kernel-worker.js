@@ -44,6 +44,8 @@ self.onmessage = ({ data }) => createRubyOS({
   },
   preRun: [(module) => {
     module.ENV.SPINEL_FIBER_STACK = fiberStack;
+    module.ENV.RUBYOS_VIEWPORT_WIDTH = String(data.width);
+    module.ENV.RUBYOS_VIEWPORT_HEIGHT = String(data.height);
     // a Fiber's first run: on a stack of its own that JSPI can suspend (wasm/fiber_jspi.c)
     module.enterContext = (entry) => module._rubyos_context_enter(BigInt(entry)).catch(stopped);
     // a call into the interpreter: on a stack whose overflow the caller survives
