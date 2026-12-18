@@ -16,6 +16,7 @@ class UsbPipe
     @ring = TrbRing.new
     @buffer = HW.hw_dma(64)
     @errors = 0
+    @answered = false
   end
 
   def allocated? = @ring.allocated? && @buffer != 0
@@ -41,6 +42,7 @@ class UsbPipe
     report = []
     if event.ok?
       @errors = 0
+      note_first_answer
       count = length - event.bytes_left
       count.times { |offset| report << HW.hw_peek8(@buffer + offset) }
     else
@@ -51,6 +53,17 @@ class UsbPipe
     end
     ask
     report
+  end
+
+  private
+
+  # in the log once: shows that input really comes this way (a PC or VM
+  # with PS/2 too may send it there instead)
+  def note_first_answer
+    return if @answered
+
+    @answered = true
+    Serial.log "usb: #{@device.description}: first report from interface #{@interface.number}"
   end
 end
 
@@ -109,8 +122,10 @@ class UsbKeyboard
     @pipe.ask
   end
 
-  # the scancodes for a report, appended to out
+  # the scancodes for a report, appended to out; an empty report (the
+  # transfer failed, the keyboard may be gone) stops the repeat
   def report(bytes, out)
+    @repeating = 0 if bytes.empty?
     return if bytes.size < 3 || bytes[2] == TOO_MANY_KEYS
 
     keys = bytes[2, 6].reject { |usage| usage == 0 }
