@@ -1,2 +1,2 @@
 FROM alpine:3
-RUN apk add --no-cache qemu-system-x86_64 qemu-ui-curses
+RUN apk add --no-cache qemu-system-x86_64 qemu-ui-curses ovmf

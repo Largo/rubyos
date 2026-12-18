@@ -21,11 +21,19 @@ key() {
 # RUBYOS_DISK is the disk image (default build/disk.img, made blank when missing;
 # "none" boots without a disk). It is a path inside the container, under /os.
 # RUBYOS_ISO boots that CD image (tools/make-iso.sh) instead of the kernel file.
+# RUBYOS_MACHINE adds machine options, for example a modern PC with UEFI:
+#   "-machine q35 -bios /usr/share/ovmf/bios.bin" (UEFI needs RUBYOS_ISO).
+# RUBYOS_DEVICES replaces the devices (default: standard VGA, AC97, RTL8139),
+#   for example "-vga none -device virtio-gpu-pci -device qemu-xhci -device usb-kbd".
+#   $out names the run; the default sound card writes $out.wav.
+# RUBYOS_DRIVE replaces the disk options (default: the disk on IDE); "DISK" in
+#   it stands for the image, for example "-drive file=DISK,format=raw,if=none,id=d0 -device nvme,drive=d0,serial=r".
 disk=${RUBYOS_DISK:-/os/build/disk.img}
 if [ "$disk" = none ]; then drive=; else
   [ -f "$disk" ] || dd if=/dev/zero of="$disk" bs=1048576 count=0 seek=16 2>/dev/null
-  drive="-drive file=$disk,format=raw,if=ide"
+  drive=$(echo "${RUBYOS_DRIVE:-"-drive file=DISK,format=raw,if=ide"}" | sed "s|DISK|$disk|g")
 fi
+devices=${RUBYOS_DEVICES:-"-vga std -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net"}
 boot="-kernel /os/build/rubyos.elf"
 [ -z "$RUBYOS_ISO" ] || boot="-cdrom $RUBYOS_ISO -boot d"
 type_text() { c=$1; i=1; while [ $i -le ${#c} ]; do key "$(printf %s "$c" | cut -c$i)"; sleep 0.08; i=$((i+1)); done; }
@@ -45,4 +53,4 @@ click() { echo "mouse_button 1"; sleep 0.15; echo "mouse_button 0"; sleep 0.15; 
       *) type_text "$c"; echo "sendkey ret 30"; sleep 2 ;;
     esac
   done
-  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 $boot $drive -display none -vga std -serial file:/os/$out.log -monitor stdio -no-reboot -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1
+  echo "screendump /os/$out.ppm"; sleep 1; echo quit; } | timeout ${DRIVE_TIMEOUT:-400} qemu-system-x86_64 -m 512 $RUBYOS_MACHINE $boot $drive -display none $devices -serial file:/os/$out.log -monitor stdio -no-reboot -d cpu_reset,guest_errors -D /os/$out.qemu >/dev/null 2>&1
