@@ -5,6 +5,13 @@ require_relative 'fluxpinel'
 require_relative 'lib/hw'
 require_relative 'lib/gfx'
 require_relative 'lib/input'
+require_relative 'lib/usb/xhci_rings'
+require_relative 'lib/usb/xhci_pci'
+require_relative 'lib/usb/xhci'
+require_relative 'lib/usb/usb_device'
+require_relative 'lib/usb/usb_hid'
+require_relative 'lib/usb/usb_hub'
+require_relative 'lib/usb/usb'
 require_relative 'lib/sched'
 require_relative 'lib/program'
 require_relative 'lib/ata'
@@ -115,6 +122,7 @@ module RubyOS
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
+    Usb.start # keyboards and mice on USB, for PCs without PS/2 ones
     t = HW.hw_ticks
     @wm = WM.new(W, H, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
