@@ -232,8 +232,8 @@ class HDAudio < SoundCard
   end
 
   def log_controller(device, codecs)
-    Serial.log format('hd audio: %02x:%02x.%d, codecs at %s', device >> 8, (device >> 3) & 31, device & 7,
-                      codecs.empty? ? 'none with outputs' : codecs.map(&:address).join(' '))
+    Serial.log format('hd audio: %02x:%02x.%d, %s', device >> 8, (device >> 3) & 31, device & 7,
+                      codecs.empty? ? 'no codec with outputs' : "codecs at #{codecs.map(&:address).join(' ')}")
     codecs.each do |codec|
       Serial.log "hd audio: codec #{codec.address} #{codec_name(codec.vendor_id)}: #{codec.path_summary}"
     end
