@@ -171,7 +171,7 @@ long hw_map(long phys, long len){
   return phys;
 }
 /* physically contiguous memory for DMA (a sound card's buffers): identity-mapped */
-static u8 dma_pool[1<<20] __attribute__((aligned(4096))); static u64 dma_used;
+static u8 dma_pool[16<<20] __attribute__((aligned(4096))); static u64 dma_used;
 long hw_dma(long len){ u64 a=(u64)dma_pool+dma_used; len=(len+4095)&~4095L; if (dma_used+len>sizeof dma_pool) return 0; dma_used+=len; for(long i=0;i<len;i++) ((u8*)a)[i]=0; return (long)a; }
 void hw_outw(long p,long v){ __asm__ volatile("outw %w0,%w1"::"a"((uint16_t)v),"Nd"((uint16_t)p)); }
 long hw_inw(long p){ uint16_t v; __asm__ volatile("inw %w1,%w0":"=a"(v):"Nd"((uint16_t)p)); return v; }

@@ -57,7 +57,7 @@ class AC97
   PREFILL_BUFFERS = 3
   LEAD_TENTHS = 7 # enough to ride out a full window redraw under emulation
 
-  # There is one card and 1 MB of DMA memory: every player shares this driver.
+  # There is one card and 16 MB of DMA memory: every player shares this driver.
   def self.shared
     @shared ||= AC97.new
   end
@@ -77,7 +77,7 @@ class AC97
     @volume_percent = 80
     @present = @device >= 0
     allocate_dma_memory if @present
-    @present &&= @buffers != 0 && @descriptors != 0 # the 1 MB DMA pool can run out
+    @present &&= @buffers != 0 && @descriptors != 0 # the 16 MB DMA pool can run out
     set_up_card if @present
     self.volume_percent = @volume_percent
     @repeat = @card_rate >= 44_100 ? 2 : 1

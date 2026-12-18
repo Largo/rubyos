@@ -23,9 +23,9 @@ key() {
 # RUBYOS_ISO boots that CD image (tools/make-iso.sh) instead of the kernel file.
 # RUBYOS_MACHINE adds machine options, for example a modern PC with UEFI:
 #   "-machine q35 -bios /usr/share/ovmf/bios.bin" (UEFI needs RUBYOS_ISO).
-# RUBYOS_DEVICES replaces the devices (default: standard VGA, AC97, RTL8139),
+# RUBYOS_DEVICES replaces the devices (default: standard VGA, AC97, RTL8139).
 #   for example "-vga none -device virtio-gpu-pci -device qemu-xhci -device usb-kbd".
-#   $out names the run; the default sound card writes $out.wav.
+#   Write paths in full: $out is not expanded inside it.
 # RUBYOS_DRIVE replaces the disk options (default: the disk on IDE); "DISK" in
 #   it stands for the image, for example "-drive file=DISK,format=raw,if=none,id=d0 -device nvme,drive=d0,serial=r".
 disk=${RUBYOS_DISK:-/os/build/disk.img}
