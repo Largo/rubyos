@@ -16,7 +16,7 @@ module CmosRtc
   PM = 0x80 # in the hours, in 12-hour mode
   ABSENT = 0xFF # what a missing chip reads as
   UPDATE_WAIT = 100_000 # reads of A at most; an update takes under 2 ms
-  SECOND_WAIT = 10_000_000 # reads at most while waiting for the next second
+  SECOND_WAIT = 10_000_000 # reads at most while waiting for the next second (lib/timer.rb)
   DIVIDER = 0x70 # in A: the oscillator's divider chain,
   DIVIDER_RUNNING = 0x20 # counting seconds from 32.768 kHz
 
@@ -47,19 +47,6 @@ module CmosRtc
   end
 
   def self.running? = raw(STATUS_A) & DIVIDER == DIVIDER_RUNNING
-
-  # Waits for the seconds to change: the moment the chip's update ends. False
-  # if they don't change in SECOND_WAIT reads.
-  def self.reached_next_second?
-    wait_for_update
-    first = raw(SECONDS)
-    reads = 0
-    while reads < SECOND_WAIT
-      reads += 1
-      return true if !updating? && raw(SECONDS) != first
-    end
-    false
-  end
 
   def self.number(value, status) = status & BINARY == 0 ? from_bcd(value) : value
   def self.from_bcd(value) = ((value >> 4) * 10) + (value & 15)

@@ -144,12 +144,33 @@ module SystemTimer
   # the local APIC's counts in one second of the CMOS clock, from one change of its seconds to the next
   def self.measured_by_rtc
     return 0 if Acpi.no_cmos_clock? || !CmosRtc.running?
-    return 0 unless CmosRtc.reached_next_second?
 
     LocalApic.start_counting
-    return 0 unless CmosRtc.reached_next_second?
+    first = apic_count_at_next_second
+    second = first < 0 ? -1 : apic_count_at_next_second
+    return 0 if second < 0
 
-    report('CMOS clock', LocalApic.counted / HZ)
+    report('CMOS clock', (first - second) / HZ)
+  end
+
+  # The local APIC's count when the CMOS clock's seconds change next (when
+  # its update ends): the middle of its counts at the last read of the
+  # seconds before and the first after. -1 if they don't change in
+  # CmosRtc::SECOND_WAIT reads.
+  def self.apic_count_at_next_second
+    CmosRtc.wait_for_update
+    seconds = CmosRtc.raw(CmosRtc::SECONDS)
+    before = LocalApic.read(LocalApic::CURRENT_COUNT)
+    reads = 0
+    while reads < CmosRtc::SECOND_WAIT
+      changed = !CmosRtc.updating? && CmosRtc.raw(CmosRtc::SECONDS) != seconds
+      count = LocalApic.read(LocalApic::CURRENT_COUNT)
+      return (before + count) / 2 if changed
+
+      before = count
+      reads += 1
+    end
+    -1
   end
 
   # "auto", or what "timer=" on the kernel's command line says
