@@ -19,10 +19,16 @@ mkdir -p "$TREE/boot/grub"
 cp build/rubyos.elf "$TREE/boot/rubyos.elf"
 # The kernel asks GRUB for a framebuffer (boot.S): all_video lets GRUB set it
 # by UEFI's GOP or by a BIOS's VBE.
+# Under a BIOS, GRUB's fallback when 1280x720 is missing is a small mode
+# (640x480 in VirtualBox), so it gets a list of the usual larger ones first.
+# Under UEFI the fallback keeps the firmware's mode, mostly the screen's own.
 cat > "$TREE/boot/grub/grub.cfg" <<CONFIG
 set timeout=0
 set default=0
 insmod all_video
+if [ "\$grub_platform" = pc ]; then
+  set gfxpayload=1280x720x32,1366x768x32,1280x800x32,1440x900x32,1600x900x32,1280x1024x32,1920x1080x32,1024x768x32,auto
+fi
 ${RUBYOS_GFXPAYLOAD:+set gfxpayload=$RUBYOS_GFXPAYLOAD}
 menuentry "RubyOS" {
   multiboot /boot/rubyos.elf
