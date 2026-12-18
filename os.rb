@@ -4,6 +4,7 @@
 require_relative 'fluxpinel'
 require_relative 'lib/hw'
 require_relative 'lib/gfx'
+require_relative 'lib/screen'
 require_relative 'lib/input'
 require_relative 'lib/sched'
 require_relative 'lib/program'
@@ -89,11 +90,14 @@ module RubyOS
     app
   end
 
-  # saves what the disk does not have yet, then has the keyboard controller reset the CPU
+  # saves what the disk does not have yet, then has the keyboard controller (or
+  # the chipset) reset the CPU
   def self.reboot
     @wm.windows.each { |win| win.app.closed } # apps save what they hold
     @files.flush
     HW.hw_outb(0x64, 0xFE)
+    HW.hw_outb(0xCF9, 0x02) # a PC without that controller: the chipset's reset register
+    HW.hw_outb(0xCF9, 0x06)
   end
 
   # Fluxpinel starts first and then calls this: the kernel's entry
@@ -108,15 +112,15 @@ module RubyOS
     HW.hw_sti
     Serial.log 'RubyOS: kernel up'
 
-    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (W * H * 4) + HostLink::SIZE)
-    Display.mode(W, H)
-    @host_link = HostLink.new(lfb, W, H)
+    Screen.open(W, H)
+    Serial.log "screen: #{Screen.kind}; memory: #{HW.hw_stat(0) >> 20} MB in #{HW.hw_stat(3)} pieces"
+    @host_link = HostLink.new(Screen.mailbox, Screen.width, Screen.height)
     @sched = Scheduler.new
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
-    @wm = WM.new(W, H, lfb, @host_link)
+    @wm = WM.new(Screen.width, Screen.height, Screen.origin, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     Wallpapers.keep_default(@wm.wallpaper)

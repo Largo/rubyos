@@ -173,6 +173,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/wm*.rb`, `lib/window.rb`, `lib/damage.rb` | The window manager and compositor |
 | `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
 | `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
+| `lib/screen.rb` | Which screen to draw on: the Bochs display interface, or the framebuffer the firmware set up |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
@@ -212,7 +213,9 @@ statically with musl, as for a normal Linux program. The program then runs in ri
   trap" state while the Fiber waits, so that the other tasks get their alarms, and a deep stack
   for a program's Fiber.
 - The screen is set to 1280 × 720 through the Bochs display interface, which QEMU's standard VGA and
-  VirtualBox's VBoxVGA and VMSVGA cards all have; the driver finds the card by its PCI class. Ruby draws into an
+  VirtualBox's VBoxVGA and VMSVGA cards all have; the driver finds the card by its PCI class. Without
+  that interface (a real PC) RubyOS draws on the framebuffer the firmware set up, which GRUB passes on:
+  the desktop sits in the middle of a larger mode, black around it (`lib/screen.rb`). Ruby draws into an
   Integer array and copies the changed rectangles to video memory. What is hidden behind a window
   is not drawn, and the mouse pointer is drawn straight onto the screen, so moving it draws nothing else.
 
@@ -257,9 +260,11 @@ qemu-system-x86_64 -m 512 -cdrom rubyos.iso -vga std -audiodev sdl,id=snd -devic
   -netdev user,id=net -device rtl8139,netdev=net
 ```
 
-`tools/make-iso.sh` makes it from `build/rubyos.elf` (it needs `grub-pc-bin`, `grub-common` and `xorriso`).
-It is tested in QEMU and VirtualBox. It boots by BIOS, not UEFI, and the picture needs the Bochs
-display interface those emulate, so it is for virtual machines, not for a USB stick in a real PC.
+`tools/make-iso.sh` makes it from `build/rubyos.elf` (it needs `grub-pc-bin`, `grub-efi-amd64-bin`,
+`grub-common`, `xorriso` and `mtools`). The image boots by BIOS and by UEFI, from a CD or written as it is
+to a USB stick (`dd if=rubyos.iso of=/dev/sdX bs=4M`). GRUB hands the kernel the firmware's framebuffer
+where there is no Bochs display interface (`lib/screen.rb`). It is tested in QEMU (BIOS and UEFI) and
+VirtualBox, not yet on a real PC. `tools/qemu-pc.sh` boots it in QEMU on machines that look like a PC.
 
 ### In VirtualBox
 
@@ -279,7 +284,7 @@ start it once more, with your files still on its disk. To set a VM up by hand in
 | Hard disk | on an IDE controller | RubyOS has no SATA driver: on SATA it boots, but files stay in memory |
 | CD | `rubyos.iso`, on the IDE controller too | |
 | Audio | ICH AC97 | |
-| EFI | off | |
+| EFI | off or on | `RUBYOS_VM_FIRMWARE=efi tools/virtualbox.sh` makes a VM that boots by UEFI |
 
 Tested with VirtualBox 7.2 on Linux, headless: the desktop, keyboard, sound (VirtualBox played the
 driver's buffers), the e1000 network with DHCP, and files kept on the disk across a reboot. The mouse
@@ -461,8 +466,10 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
   before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
   to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
-- It has only been run in QEMU, VirtualBox and the browser, not on a real machine. The screen driver
-  needs the Bochs display interface of virtual machines, so on real hardware it would boot without a picture.
+- It has only been run in QEMU, VirtualBox and the browser, not on a real machine.
+- On a firmware framebuffer smaller than 1280 × 720 the desktop shrinks to the screen (1024 × 768 gives
+  1024 × 720) and windows that need more room are cut off. Framebuffers of other than 32 bits a pixel are
+  not used.
 
 ## License
 

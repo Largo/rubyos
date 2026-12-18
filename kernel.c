@@ -20,11 +20,17 @@ static void hex(u64 v){ for(int i=60;i>=0;i-=4) serial("0123456789abcdef"[(v>>i)
 static void halt(void){ for(;;) __asm__ volatile("cli;hlt"); }
 
 /* ---- physical frames + demand-paged anonymous memory ---- */
-static u64 next_frame, top_frame, free_list, used_frames, faults, vnext = VBASE;
+/* the usable RAM below 1 GB (what boot.S maps), in up to 64 ranges; frames come from them in order */
+static struct { u64 start, end; } ram[64]; static int rams, ram_at; static u64 ram_total;
+static u64 next_frame, free_list, used_frames, faults, vnext = VBASE;
 static u64 frame(void){
   u64 f = free_list;
   if (f) free_list = *(u64*)f;
-  else { if (next_frame >= top_frame) { say("\nPANIC: out of memory\n"); halt(); } f = next_frame; next_frame += PAGE; }
+  else {
+    while (next_frame >= ram[ram_at].end && ram_at+1 < rams) next_frame = ram[++ram_at].start;
+    if (next_frame >= ram[ram_at].end) { say("\nPANIC: out of memory\n"); halt(); }
+    f = next_frame; next_frame += PAGE;
+  }
   used_frames++;
   u64 *p=(u64*)f; for (int i=0;i<512;i++) p[i]=0;
   return f;
@@ -132,10 +138,56 @@ long syscall_c(long a, long b, long c, long d, long e, long f, long nr){
   say("[syscall? "); hex(nr); say("]\n"); return -38;
 }
 
+/* ---- what the boot loader tells: the usable memory, and the screen it set up ---- */
+/* GRUB's tables may lie anywhere below 4 GB, and boot.S maps only the first
+   GB: while kmain copies them, the GB they are in is mapped too */
+static u64 early_pd[3][512] __attribute__((aligned(4096)));
+static void *reach(u64 a, u64 len){
+  u64 *pdpt=(u64*)(pml4[0]&~0xFFFUL);
+  for (u64 s=a>>30; s<=(a+len)>>30 && s<4; s++)
+    if (s && !(pdpt[s]&1)) { for (int i=0;i<512;i++) early_pd[s-1][i]=(s<<30)|((u64)i<<21)|0x83; pdpt[s]=(u64)early_pd[s-1]|3; }
+  return (void*)a;
+}
+static void unreach(void){
+  u64 *pdpt=(u64*)(pml4[0]&~0xFFFUL), cr3;
+  for (int s=1;s<4;s++) if ((pdpt[s]&~0xFFFUL)==(u64)early_pd[s-1]) pdpt[s]=0;
+  __asm__ volatile("mov %%cr3,%0; mov %0,%%cr3":"=r"(cr3)::"memory");
+}
+/* RAM from start to end, less what must never be handed out: everything
+   below _end (the first MB, the kernel, its stacks) and the screen */
+static u64 fb_start, fb_end;
+static void add_ram(u64 start, u64 end){
+  if (start<(u64)_end) start=(u64)_end;
+  if (end>1UL<<30) end=1UL<<30;
+  start=(start+PAGE-1)&~(PAGE-1); end&=~(PAGE-1);
+  if (start>=end || rams==64) return;
+  if (fb_end>start && fb_start<end) { add_ram(start,fb_start); add_ram(fb_end,end); return; }
+  int i=rams++; while (i>0 && ram[i-1].start>start) { ram[i]=ram[i-1]; i--; }   /* kept in order */
+  ram[i].start=start; ram[i].end=end; ram_total+=end-start;
+}
+/* the framebuffer, for Ruby (hw_boot_info): address, pitch, width, height,
+   bits per pixel, then position and size of red, green and blue; 0s if none */
+static u64 boot_fb[11];
+static void read_boot_info(u32 *mbi){
+  u32 *m=reach((u64)mbi,116); u8 *b=(u8*)m;
+  if ((m[0]&(1<<12)) && b[109]==1) {                    /* a framebuffer with RGB pixels */
+    boot_fb[0]=*(u64*)(b+88); boot_fb[1]=m[24]; boot_fb[2]=m[25]; boot_fb[3]=m[26]; boot_fb[4]=b[108];
+    for (int i=0;i<6;i++) boot_fb[5+i]=b[112+i];        /* GRUB aligns them to 4, unlike the spec's 110 */
+    fb_start=boot_fb[0]&~(PAGE-1); fb_end=(boot_fb[0]+boot_fb[1]*boot_fb[3]+PAGE-1)&~(PAGE-1);
+  }
+  if (m[0]&(1<<6)) {                                    /* the memory map: type 1 is RAM */
+    u8 *e=reach(m[12],m[11]), *last=e+m[11];
+    for (; e<last; e+=*(u32*)e+4) if (*(u32*)(e+20)==1) add_ram(*(u64*)(e+4),*(u64*)(e+4)+*(u64*)(e+12));
+  }
+  if (!rams) add_ram(0x100000,0x100000+(u64)m[2]*1024); /* no map: mem_upper, the RAM above 1 MB */
+  unreach();
+}
+
 void kmain(u32 *mbi){
   out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
-  next_frame=((u64)_end+PAGE-1)&~(PAGE-1); top_frame=0x100000+(u64)mbi[2]*1024; if (top_frame>1UL<<30) top_frame=1UL<<30;
-  top_frame&=~(PAGE-1);
+  say("kernel: boot info at "); hex((u64)mbi); say("\n");
+  read_boot_info(mbi); next_frame=ram[0].start;
+  wrmsr(0x277,0x0007040600070106UL);  /* PAT entry 1 (PWT alone) becomes write-combining, for the screen */
   u64 t=(u64)&tss; tss.ist[0]=(u64)(ist1+sizeof ist1); tss.ist[1]=(u64)(ist2+sizeof ist2); tss.iomap=sizeof tss;
   gdt[3]=(sizeof tss-1)|((t&0xFFFFFF)<<16)|(0x89UL<<40)|((t>>24&0xFF)<<56); gdt[4]=t>>32;
   __asm__ volatile("ltr %w0"::"r"(0x18));
@@ -170,6 +222,13 @@ long hw_map(long phys, long len){
   for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(!(*e&1)) { *e=a|0x83|0x18; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
   return phys;
 }
+/* the screen: the same, but write-combining (PAT entry 1, see kmain), so the
+   CPU sends pixel stores in bursts instead of one at a time */
+long hw_map_screen(long phys, long len){
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(!(*e&1)) { *e=a|0x83|0x08; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  return phys;
+}
+long hw_boot_info(long n){ return n>=0 && n<11 ? (long)boot_fb[n] : 0; }
 /* physically contiguous memory for DMA (a sound card's buffers): identity-mapped */
 static u8 dma_pool[16<<20] __attribute__((aligned(4096))); static u64 dma_used;
 long hw_dma(long len){ u64 a=(u64)dma_pool+dma_used; len=(len+4095)&~4095L; if (dma_used+len>sizeof dma_pool) return 0; dma_used+=len; for(long i=0;i<len;i++) ((u8*)a)[i]=0; return (long)a; }
@@ -181,4 +240,5 @@ long hw_peek32(long a){ return *(volatile u32*)a; }
 void hw_poke8(long a,long v){ *(volatile u8*)a=v; }
 long hw_peek8(long a){ return *(volatile u8*)a; }
 long hw_stdout(void){ if (outr==outw) fflush(0); return outr==outw ? -1 : (u8)out[outr++%sizeof out]; }
-long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }
+/* 0: the RAM there is for frames, 1: in use, 2: page faults, 3: in how many pieces */
+long hw_stat(long w){ return w==0?(long)ram_total:w==1?(long)(used_frames*PAGE):w==3?rams:(long)faults; }
