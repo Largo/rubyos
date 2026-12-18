@@ -323,6 +323,54 @@ with `nec-usb-xhci`, behind `-device usb-hub`, and with devices added and remove
 in VirtualBox 7.2 (`--usbxhci on --keyboard usb --mouse usb`: typing; the mouse was found, moving it
 was not tried). Not yet on a real PC. `ruby test/usb_test.rb` tests the scancodes and the rings on the host.
 
+## On a real PC
+
+RubyOS has drivers for the hardware of a PC from the last ten years or so, and the CD image boots on
+one by BIOS or by UEFI. **None of it has been tried on a real PC yet**: everything below was tested in
+QEMU and VirtualBox only. If you try it, your report is what tells whether it works.
+
+**Your disks are safe.** RubyOS writes only to a disk that is blank in its first 128 KB or that already
+holds RubyOS's own format. A disk with anything else on it (Windows, Linux, a partition table) is
+left untouched, read but never written: the log says "Unknown disk left untouched", and your files
+then stay in memory until you switch off. RubyOS installs nothing; it runs from the stick.
+
+**Write the image to a USB stick** (everything on the stick is lost):
+
+- Linux: find the stick with `lsblk`, then `sudo dd if=rubyos.iso of=/dev/sdX bs=4M conv=fsync`
+  (`/dev/sdX` is the whole stick, not a partition such as `/dev/sdX1`).
+- macOS: find it with `diskutil list`, then `diskutil unmountDisk /dev/diskN` and
+  `sudo dd if=rubyos.iso of=/dev/rdiskN bs=4m`.
+- Windows: [Rufus](https://rufus.ie/) in **DD image mode** (it asks when you pick the ISO; ISO mode
+  does not work), or [balenaEtcher](https://etcher.balena.io/).
+
+**Boot from it.** Switch **Secure Boot off** in the firmware setup: RubyOS's GRUB is not signed.
+Then pick the stick in the boot menu (often F12, F11, F8 or Esc right after switching on). Both UEFI
+and legacy BIOS (CSM) work; with UEFI the desktop uses the screen the firmware set up, centred with
+black around it on a larger screen. Under a legacy BIOS the firmware may only offer 640 × 480, and the
+desktop shrinks to that.
+
+| Part | Drivers | Not there |
+|------|---------|-----------|
+| Screen | The framebuffer the firmware (UEFI GOP or VESA BIOS) set up, 32 bits a pixel | No graphics card driver: the resolution is the firmware's |
+| Keyboard, mouse | PS/2; USB keyboards and mice on an xHCI controller, also behind USB 2 and USB 1.1 hubs | EHCI/OHCI-only PCs (before about 2012), touchpads on I2C, keyboards outside the boot protocol; US layout only |
+| Disk | IDE, SATA (AHCI) and NVMe | Intel RST/RAID or VMD mode hides the disks: set the firmware to AHCI |
+| Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); wired, plain HTTP | Wi-Fi, Intel I225/I226, Realtek RTL8125 |
+| Sound | AC97, Intel HD Audio (analog outputs) | Controllers that need a DSP (many laptops since 2015), speaker amplifiers on a codec GPIO |
+| Timer | The processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock; the old PIT where it has none | |
+| Memory | Up to 1 GB is used, from the firmware's memory map | |
+
+Without a driver for a part, RubyOS still starts: files stay in memory, there is no network, Music
+shows "No sound card".
+
+**Tell us how it went**: open an issue on GitHub with the PC's make and model and a photo of the
+screen (most PCs have no serial port for the log). If it gets as far as the desktop, the Terminal's
+`ifconfig` and System Monitor's device list say what was found. If it stops before, a photo of
+whatever is on the screen helps.
+
+`tools/pc-check-qemu.sh` runs the integration test on a PC-like machine in QEMU: UEFI on q35, no
+PS/2, USB keyboard and mouse behind a hub, the firmware's framebuffer, a SATA or NVMe disk, HD Audio
+and an Intel 82574L; `tools/qemu-pc.sh` tries the boot on more kinds of machine.
+
 ## In the browser
 
 Two ways, both at [largo.github.io/rubyos](https://largo.github.io/rubyos/).
@@ -491,7 +539,7 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 - X-ray lists RubyOS's own methods, not Spinel's built-in classes or the interpreter. Its sizes are measured
   before linking, about half of the signatures have an `untyped` in them, and its data adds about 1 MB
   to the kernel. More in [docs/XRAY.md](docs/XRAY.md).
-- It has only been run in QEMU, VirtualBox and the browser, not on a real machine.
+- It has only been run in QEMU, VirtualBox and the browser, not on a real machine ([On a real PC](#on-a-real-pc)).
 - On a firmware framebuffer smaller than 1280 × 720 the desktop shrinks to the screen (1024 × 768 gives
   1024 × 720) and windows that need more room are cut off. Framebuffers of other than 32 bits a pixel are
   not used.
