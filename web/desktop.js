@@ -368,8 +368,8 @@ export function createScreen(options) {
   // --- share links: RubyOS reads ?app= and #code= from the page's address, and Code's
   // Share builds such an address; both are done in Ruby (apps/share_link.rb) ---
 
-  function tellAddress() {
-    sendBytes(ADDRESS, new TextEncoder().encode(location.href).subarray(0, MAX_PASTE_BYTES));
+  function tellAddress(address = location.href) {
+    sendBytes(ADDRESS, new TextEncoder().encode(address).subarray(0, MAX_PASTE_BYTES));
     sendEvent((ADDRESS << 24) | (ADDRESS_END << 16), 0);
   }
 
@@ -408,7 +408,7 @@ export function createScreen(options) {
     if (mailbox >= 0 && !desktopUp && words()[mailbox + STAGE] === DESKTOP_UP) {
       desktopUp = true;
       showStatus('');
-      tellAddress();
+      tellAddress(options.initialAddress || location.href);
     }
     if (desktopUp) {
       drawScreen();

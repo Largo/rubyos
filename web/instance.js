@@ -49,6 +49,15 @@ export function createInstance(view, options) {
 
   const disk = createDisk(view);
 
+  // Scenarios launch an app inside this instance through RubyOS's share-link
+  // address (apps/share_link.rb), without putting ?app= on the shared page URL.
+  function launchAddress(appName) {
+    if (!appName) return null;
+    const url = new URL(location.href);
+    url.searchParams.set('app', appName);
+    return url.href;
+  }
+
   function appendLog(line) {
     const text = `${line}\n`;
     if (logEl) logEl.textContent += text;
@@ -62,6 +71,7 @@ export function createInstance(view, options) {
     height,
     manageStage: false,
     bindGlobal: false,
+    initialAddress: launchAddress(options.launchApp),
     onFocus: () => options.onFocus?.(view),
     onStatus: (text) => handleStatus(text),
   });

@@ -5,9 +5,28 @@
 import { createInstance, VIEWPORTS } from './instance.js';
 
 const ORDER = ['desktop', 'tablet', 'mobile'];
+const ROW_ORDER = ['mobile', 'desktop', 'tablet'];
 const HEADER = 32; // .frame-header height, also used by the fit calculation
 const GAP = 12;
 const PADDING = 12;
+
+const SCENARIOS = {
+  gamer: {
+    name: 'Gamer',
+    views: ['desktop', 'mobile'],
+    apps: { desktop: 'Music', mobile: 'Lodolite Games' },
+  },
+  qa: {
+    name: 'QA & Debug',
+    views: ['desktop', 'tablet', 'mobile'],
+    apps: { desktop: 'Code', tablet: 'X-ray', mobile: 'Checkers' },
+  },
+  math: {
+    name: 'Math Homework',
+    views: ['desktop', 'mobile'],
+    apps: { desktop: 'Notes', mobile: 'Calculator' },
+  },
+};
 
 const workspace = document.getElementById('workspace');
 const dashboard = document.getElementById('dashboard');
@@ -23,6 +42,7 @@ const frames = new Map();
 let active = [];
 let currentViews = [];
 let focusedView = null;
+let currentLayoutMode = null;
 let generation = 0;
 let teardownChain = Promise.resolve();
 let resizeQueued = false;
@@ -46,19 +66,27 @@ function requestedSelection() {
   return null;
 }
 
-function setUrlViews(selection) {
+function requestedScenario() {
+  const key = new URLSearchParams(location.search).get('scenario');
+  return key && Object.hasOwn(SCENARIOS, key) ? key : null;
+}
+
+function setUrlViews(selection, scenario = null) {
   const params = new URLSearchParams(location.search);
   params.delete('viewport');
   params.set('views', selection.join(','));
+  if (scenario) params.set('scenario', scenario);
+  else params.delete('scenario');
   const query = params.toString();
   history.replaceState(null, '', `${query ? `?${query}` : ''}${location.hash}`);
 }
 
 function clearViewsUrl() {
   const params = new URLSearchParams(location.search);
-  if (!params.has('views') && !params.has('viewport')) return;
+  if (!params.has('views') && !params.has('viewport') && !params.has('scenario')) return;
   params.delete('views');
   params.delete('viewport');
+  params.delete('scenario');
   const query = params.toString();
   history.replaceState(null, '', `${query ? `?${query}` : ''}${location.hash}`);
 }
@@ -157,8 +185,17 @@ function createInstanceLog(view) {
   return pre;
 }
 
-function buildLayout(views) {
+function buildLayout(views, mode) {
   if (views.length === 1) return frames.get(views[0]);
+  // On wide screens every frame sits in one row: Mobile | Desktop | Tablet.
+  if (mode === 'row') {
+    const row = document.createElement('div');
+    row.className = 'layout-row';
+    for (const view of ROW_ORDER) {
+      if (views.includes(view)) row.append(frames.get(view));
+    }
+    return row;
+  }
   if (views.includes('desktop')) {
     const row = document.createElement('div');
     row.className = 'layout-row';
@@ -171,13 +208,52 @@ function buildLayout(views) {
     row.append(right);
     return row;
   }
-  // Mobile + Tablet side by side.
-  const row = document.createElement('div');
-  row.className = 'layout-row';
-  for (const view of ['tablet', 'mobile']) {
-    if (views.includes(view)) row.append(frames.get(view));
+  // Narrow host with Mobile + Tablet: stack with Mobile first.
+  const col = document.createElement('div');
+  col.className = 'layout-col';
+  for (const view of ['mobile', 'tablet']) {
+    if (views.includes(view)) col.append(frames.get(view));
   }
-  return row;
+  return col;
+}
+
+// The scale each layout would get, using the same gaps and frame headers as CSS.
+function layoutMetrics(views, availableW, availableH) {
+  const spec = (view) => VIEWPORTS[view];
+  const rowW = views.reduce((sum, view) => sum + spec(view).width, 0);
+  const rowMaxH = Math.max(...views.map((view) => spec(view).height));
+  const rowScale = Math.min(
+    1,
+    (availableW - (GAP * (views.length - 1))) / rowW,
+    (availableH - HEADER) / rowMaxH,
+  );
+
+  let stackScale;
+  if (views.includes('desktop')) {
+    const desktop = spec('desktop');
+    const portraits = views.filter((view) => view !== 'desktop');
+    const maxPortraitW = Math.max(...portraits.map((view) => spec(view).width));
+    const sumPortraitH = portraits.reduce((sum, view) => sum + spec(view).height, 0);
+    const count = portraits.length;
+    stackScale = Math.min(
+      1,
+      (availableW - GAP) / (desktop.width + maxPortraitW),
+      (availableH - HEADER) / desktop.height,
+      (availableH - (count * HEADER) - ((count - 1) * GAP)) / sumPortraitH,
+    );
+  } else {
+    const maxW = Math.max(...views.map((view) => spec(view).width));
+    const sumH = views.reduce((sum, view) => sum + spec(view).height, 0);
+    stackScale = Math.min(
+      1,
+      availableW / maxW,
+      (availableH - (views.length * HEADER) - ((views.length - 1) * GAP)) / sumH,
+    );
+  }
+  return {
+    scale: Math.max(0, Math.max(rowScale, stackScale)),
+    mode: rowScale >= stackScale ? 'row' : 'stack',
+  };
 }
 
 // One coherent fit calculation for the whole selection. Every frame is scaled
@@ -192,26 +268,13 @@ function fitLayout() {
   if (currentViews.length === 1) {
     const { width, height } = spec(currentViews[0]);
     scale = Math.min(1, availableW / width, (availableH - HEADER) / height);
-  } else if (currentViews.includes('desktop')) {
-    const desktop = spec('desktop');
-    const portraits = currentViews.filter((view) => view !== 'desktop');
-    const maxPortraitW = Math.max(...portraits.map((view) => spec(view).width));
-    const sumPortraitH = portraits.reduce((sum, view) => sum + spec(view).height, 0);
-    const count = portraits.length;
-    scale = Math.min(
-      1,
-      (availableW - GAP) / (desktop.width + maxPortraitW),
-      (availableH - HEADER) / desktop.height,
-      (availableH - (count * HEADER) - ((count - 1) * GAP)) / sumPortraitH,
-    );
   } else {
-    const sumW = currentViews.reduce((sum, view) => sum + spec(view).width, 0);
-    const maxH = Math.max(...currentViews.map((view) => spec(view).height));
-    scale = Math.min(
-      1,
-      (availableW - (GAP * (currentViews.length - 1))) / sumW,
-      (availableH - HEADER) / maxH,
-    );
+    const layout = layoutMetrics(currentViews, availableW, availableH);
+    scale = layout.scale;
+    if (layout.mode !== currentLayoutMode) {
+      currentLayoutMode = layout.mode;
+      dashboard.replaceChildren(buildLayout(currentViews, layout.mode));
+    }
   }
   scale = Math.max(0, scale);
 
@@ -236,6 +299,7 @@ function stopActive() {
   active = [];
   focusedView = null;
   currentViews = [];
+  currentLayoutMode = null;
   frames.clear();
   updateFocusLabel();
   const stopping = teardownChain.then(() => Promise.all(old.map((instance) => instance.destroy().catch(() => {}))));
@@ -260,14 +324,14 @@ function showChooser() {
   clearViewsUrl();
 }
 
-async function bootSelection(views, { updateUrl = false } = {}) {
+async function bootSelection(views, { updateUrl = false, scenario = null } = {}) {
   const selection = canonicalize(views);
   if (!selection.length) {
     showAbout();
     return;
   }
   const token = ++generation;
-  if (updateUrl) setUrlViews(selection);
+  if (updateUrl) setUrlViews(selection, scenario);
   await teardownChain;
   if (token !== generation) return;
 
@@ -276,12 +340,14 @@ async function bootSelection(views, { updateUrl = false } = {}) {
   globalLog.textContent = '';
   frames.clear();
   currentViews = selection;
+  currentLayoutMode = null;
   focusedView = null;
   updateFocusLabel();
   about.hidden = true;
   chooser.hidden = true;
 
   const resetDisk = new URLSearchParams(location.search).get('disk') === 'new';
+  const scenarioSpec = scenario ? SCENARIOS[scenario] : null;
   const instances = [];
   for (const view of selection) {
     const { frame, canvas, statusEl, stateEl } = createFrame(view);
@@ -292,6 +358,7 @@ async function bootSelection(views, { updateUrl = false } = {}) {
       statusEl,
       logEl,
       resetDisk,
+      launchApp: scenarioSpec?.apps?.[view] ?? null,
       onLog: (line) => { globalLog.textContent += `${line}\n`; },
       onState: (state, text) => updateFrameState(frame, stateEl, state, text),
       onFocus: (focused) => setFocused(focused),
@@ -300,7 +367,13 @@ async function bootSelection(views, { updateUrl = false } = {}) {
   }
   active = instances;
 
-  dashboard.append(buildLayout(selection));
+  const availableW = Math.max(0, workspace.clientWidth - PADDING * 2);
+  const availableH = Math.max(0, workspace.clientHeight - PADDING * 2);
+  const initialLayout = selection.length === 1
+    ? 'single'
+    : layoutMetrics(selection, availableW, availableH).mode;
+  if (initialLayout !== 'single') currentLayoutMode = initialLayout;
+  dashboard.append(buildLayout(selection, initialLayout));
   fitLayout();
 
   const initialFocus = selection.includes('desktop') ? 'desktop' : selection[0];
@@ -352,6 +425,15 @@ for (const button of document.querySelectorAll('#chooser [data-views]')) {
   });
 }
 
+for (const button of document.querySelectorAll('#chooser [data-scenario]')) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.scenario;
+    const scenario = SCENARIOS[key];
+    if (!scenario) return;
+    bootSelection(scenario.views, { updateUrl: true, scenario: key });
+  });
+}
+
 window.addEventListener('hashchange', () => {
   const ready = active.filter((instance) => instance.isDesktopUp());
   const target = ready.find((instance) => instance.view === focusedView) || ready[0];
@@ -364,9 +446,10 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleFit).observ
 
 // --- initial route ---
 
-const initial = requestedSelection();
+const initialScenario = requestedScenario();
+const initial = initialScenario ? SCENARIOS[initialScenario].views : requestedSelection();
 if (initial) {
-  bootSelection(initial, { updateUrl: false });
+  bootSelection(initial, { updateUrl: false, scenario: initialScenario });
 } else {
   showAbout();
 }

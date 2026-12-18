@@ -79,6 +79,9 @@ button.primary:hover { border-color: #ff9ab3; background: linear-gradient(180deg
 .choices button:hover { border-color: #ff3d6e; background: #292234; }
 .choices button strong { font-size: 15px; }
 .choices button span { color: #a49dbb; font-size: 12px; }
+.chooser-subtitle { margin: 22px 0 4px; font-size: 17px; color: #ece8f6; }
+.chooser-subtext { margin: 0 0 12px !important; font-size: 13px; }
+.choices.scenarios button { min-height: 64px; }
 
 @media (max-width: 520px) {
   .overlay { padding: 10px; }

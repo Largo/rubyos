@@ -82,7 +82,13 @@ async function chooser(page) {
   for (const label of ['360 × 480', '768 × 1024', '1280 × 720']) {
     if (!labels.includes(label)) throw new Error(`the chooser does not show ${label}`);
   }
-  console.log('ok: explanatory overlay and 7-option chooser');
+  const scenarios = page.locator('#chooser [data-scenario]');
+  if (await scenarios.count() !== 3) throw new Error('the chooser does not offer exactly 3 scenarios');
+  const scenarioLabels = (await scenarios.allTextContents()).join(' ');
+  for (const label of ['Gamer', 'QA & Debug', 'Math Homework']) {
+    if (!scenarioLabels.includes(label)) throw new Error(`the chooser does not show the ${label} scenario`);
+  }
+  console.log('ok: explanatory overlay, 7-option chooser and 3 scenarios');
 }
 
 async function run() {
