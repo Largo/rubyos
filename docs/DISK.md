@@ -33,7 +33,8 @@ In QEMU, a SATA disk on the q35 machine: `-machine q35 -drive file=DISK,format=r
 nvme,drive=d0,serial=rubyos` (with `,logical_block_size=4096,physical_block_size=4096` for 4 KB
 blocks). `tools/disk-check-qemu.sh` boots twice with such options and checks that a file written in
 the first boot is there in the second, and that a foreign image is unchanged;
-`tools/disk-check-vbox.sh sata|nvme [blank|foreign]` does the same in VirtualBox.
+`tools/disk-check-vbox.sh sata|nvme [blank|foreign]` does the same in VirtualBox. `tools/pc-check-qemu.sh modern-ahci|modern-nvme`
+and `tools/pc-check-vbox.sh` test the disk together with the rest of a PC's hardware.
 
 ## What happens when
 

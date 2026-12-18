@@ -24,7 +24,7 @@
 # BOOT_WAIT (seconds before the first key; default 60, 150 by UEFI).
 cd "$(dirname "$0")/.." || exit 1
 case=$1
-out=poc/out/check-$case
+out=poc/out/check-${NAME:-$case} # NAME: another name for the results, as for a GPU variant
 img=$out.img
 mkdir -p poc/out
 rm -f "$img" "$out"-*.ppm "$out"-*.png "$out"-*.log "$out"-*.wav
@@ -58,11 +58,13 @@ boot() { # NAME, then drive.sh's commands
     -e RUBYOS_ISO=/os/build/rubyos.iso -e RUBYOS_DISK="/os/$img" -e RUBYOS_DRIVE="$drive" \
     -e RUBYOS_MACHINE="$machine" -e RUBYOS_DEVICES="$(devices "$name")" rubyos-qemu-pc sh /os/drive.sh "$name" "$@"
 }
-# The Terminal opens at the top left; its title bar is about 120 pixels in
-# and 75 down. The drag moves it 200 right and 100 down.
+# The Terminal's title bar: at about (600, 75) on the 1280 x 720 desktop, at
+# (360, 15) on ramfb's 800 x 600. The drag moves it 200 right and 100 down.
+title_x=600; title_y=75
+[ "$case" != default ] && [ -z "$GPU" ] && { title_x=360; title_y=15; }
 boot "$out-1" "!sendkey esc" "!sleep 2" "!dclick 66 46" "!sleep 10" \
   "write saved written-on-$case" "ifconfig" "curl http://example.com/" "!sleep 20" "!shot $out-1-terminal" \
-  "!home" "!mouse_move 200 75" "!sleep 1" "!mouse_button 1" "!mouse_move 100 50" "!mouse_move 100 50" \
+  "!home" "!mouse_move $((title_x / 2)) $title_y" "!mouse_move $((title_x - title_x / 2)) 0" "!sleep 1" "!mouse_button 1" "!mouse_move 100 50" "!mouse_move 100 50" \
   "!mouse_button 0" "!sleep 3" "!shot $out-1-drag" \
   "irb" "!sleep 5" "$ticks" "!sleep 60"
 boot "$out-2" "!sendkey esc" "!sleep 2" "!dclick 66 46" "!sleep 10" "cat saved" "!sleep 3" "!shot $out-2-terminal" \
