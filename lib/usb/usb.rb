@@ -125,7 +125,10 @@ module Usb
       return
     end
     pipes = interfaces.map { |interface| UsbPipe.new(device, interface) }
-    return unless pipes.all?(&:allocated?) && device.configured?(pipes.map(&:endpoint), 0, 0)
+    unless pipes.all?(&:allocated?) && device.configured?(pipes.map(&:endpoint), 0, 0)
+      Serial.log "usb: #{device.description}: the device could not be configured"
+      return
+    end
 
     pipes.each { |pipe| start_input(device, pipe) }
   end
@@ -157,6 +160,9 @@ module Usb
       device.forget
     end
     @devices.select!(&:ready)
+    @keyboards.each { |usb_keyboard| usb_keyboard.pipe.release unless usb_keyboard.pipe.device.ready }
+    @mice.each { |usb_mouse| usb_mouse.pipe.release unless usb_mouse.pipe.device.ready }
+    @hubs.each { |hub| hub.pipe.release unless hub.device.ready }
     @keyboards.select! { |usb_keyboard| usb_keyboard.pipe.device.ready }
     @mice.select! { |usb_mouse| usb_mouse.pipe.device.ready }
     @hubs.select! { |hub| hub.device.ready }

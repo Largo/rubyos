@@ -14,12 +14,20 @@ class UsbPipe
     @device = device
     @interface = interface
     @ring = TrbRing.new
-    @buffer = HW.hw_dma(64)
+    @buffer = UsbMemory.page
     @errors = 0
     @answered = false
   end
 
   def allocated? = @ring.allocated? && @buffer != 0
+
+  # its memory, for the next device; after its device was forgotten
+  def release
+    @ring.release
+    UsbMemory.give_back(@buffer)
+    @buffer = 0
+  end
+
   def index = @interface.endpoint_index
   def length = @interface.packet_size.clamp(1, 64)
 

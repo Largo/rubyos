@@ -108,9 +108,12 @@ class Xhci
   def started?
     return false unless @commands.allocated? && @events.allocated?
 
+    registers = XhciPci.memory_base(@pci_device)
+    return false if registers == 0 # the firmware gave it no address
+
     PCI.enable(@pci_device)
-    @base = HW.hw_map(XhciPci.memory_base(@pci_device), 0x10000)
-    return false if @base == 0 || HW.hw_peek32(@base) == 0xFFFFFFFF
+    @base = HW.hw_map(registers, 0x10000)
+    return false if HW.hw_peek32(@base) == 0xFFFFFFFF
 
     read_layout
     take_from_firmware

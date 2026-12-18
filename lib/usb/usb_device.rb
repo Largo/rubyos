@@ -58,18 +58,25 @@ class UsbDevice
     @slot = @controller.enable_slot
     return if @slot == 0
 
-    @input = HW.hw_dma(4096)
-    @output = HW.hw_dma(4096)
+    @input = UsbMemory.page
+    @output = UsbMemory.page
     return if @input == 0 || @output == 0 || !addressed_now?
 
+    pause = HW.hw_ticks + 2 # some devices need a moment after taking their address
+    nil while HW.hw_ticks < pause
     @ready = device_descriptor_read? && configuration_read?
   end
 
-  # gives the slot back (the device went away)
+  # gives the slot and the memory back (the device went away)
   def forget
     @controller.disable_slot(@slot) if @slot != 0
     @slot = 0
     @ready = false
+    UsbMemory.give_back(@input)
+    UsbMemory.give_back(@output)
+    @input = 0
+    @output = 0
+    @control_ring.release
   end
 
   # a control transfer; the data is in the controller's buffer
@@ -201,13 +208,20 @@ class UsbDevice
       break if length < 2
 
       case byte(offset + 1)
-      when INTERFACE_DESCRIPTOR
-        @interfaces << UsbInterface.new(byte(offset + 2), byte(offset + 5), byte(offset + 6), byte(offset + 7))
+      when INTERFACE_DESCRIPTOR then add_interface(offset)
       when ENDPOINT_DESCRIPTOR
         add_endpoint(offset) unless @interfaces.empty?
       end
       offset += length
     end
+  end
+
+  # An alternate setting of an interface is kept as an interface of no
+  # class: the endpoints after it are its own, and none is used.
+  def add_interface(offset)
+    alternate = byte(offset + 3) != 0
+    interface_class = alternate ? 0 : byte(offset + 5)
+    @interfaces << UsbInterface.new(byte(offset + 2), interface_class, byte(offset + 6), byte(offset + 7))
   end
 
   def add_endpoint(offset)

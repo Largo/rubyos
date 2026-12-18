@@ -43,13 +43,19 @@ class TrbRing
   attr_reader :base
 
   def initialize
-    @base = HW.hw_dma(TRBS * TRB_BYTES)
+    @base = UsbMemory.page # TRBS * TRB_BYTES
     @index = 0
     @cycle = 1
     HW.hw_poke64(@base + ((TRBS - 1) * TRB_BYTES), @base) if @base != 0
   end
 
   def allocated? = @base != 0
+
+  # the ring's page, for the next device (this one's slot is disabled)
+  def release
+    UsbMemory.give_back(@base)
+    @base = 0
+  end
 
   # where the controller starts reading, with the cycle bit it expects
   def dequeue_pointer = @base | 1

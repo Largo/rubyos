@@ -37,6 +37,7 @@ module Serial
 end
 
 require_relative '../lib/input'
+require_relative '../lib/usb/usb_memory'
 require_relative '../lib/usb/xhci_rings'
 require_relative '../lib/usb/usb_hid'
 
@@ -158,5 +159,16 @@ class XhciRingTest < Minitest::Test
     assert event.ok?
     refute events.waiting?
     assert_equal events.base + 16, events.read_pointer
+  end
+end
+
+class UsbMemoryTest < Minitest::Test
+  def test_a_page_given_back_comes_again_zeroed
+    page = UsbMemory.page
+    HW.hw_poke32(page + 100, 7)
+    UsbMemory.give_back(page)
+    assert_equal page, UsbMemory.page
+    assert_equal 0, HW.hw_peek32(page + 100)
+    refute_equal page, UsbMemory.page
   end
 end
