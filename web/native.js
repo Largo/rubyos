@@ -2,7 +2,7 @@
 // and a dashboard of 1 to 3 independent RubyOS instances fitted to the host
 // viewport. Each instance lives in its own worker, memory, canvas and
 // input/screen connection (see instance.js).
-import { createInstance, VIEWPORTS } from './instance.js';
+import { createInstance, VIEWPORTS } from './instance.js?v=0.3.1';
 
 const ORDER = ['desktop', 'tablet', 'mobile'];
 const ROW_ORDER = ['mobile', 'desktop', 'tablet'];
