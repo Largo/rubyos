@@ -275,6 +275,24 @@ class XrayMapTest < Minitest::Test
     @map.select(@nodes[0])
     assert_equal :open, @map.key(key('enter'))
     assert_equal :none, @map.key(key('z'))
+    assert_equal :changed, @map.key(key('f', 'f'))
+  end
+
+  def test_focus_neighborhood_centers_and_zooms_community
+    far = GraphMapNode.new(4, 'Far', 'class', 3, 1, 'far.rb', 1, 500, 500)
+    @nodes << far
+    GraphMapData.node_list = @nodes
+    map = XrayMap.new
+    map.fit(10, 20, 200, 100)
+    map.select(@nodes[0])
+    assert_equal :changed, map.focus_neighborhood
+    x0, y0 = map.project(@nodes[0])
+    x3, y3 = map.project(@nodes[3])
+    assert_in_delta 110, (x0 + x3) / 2, 1
+    assert_in_delta 70, (y0 + y3) / 2, 1
+    assert_operator map.zoom, :>, 100
+    assert_operator map.zoom, :<=, XrayMap::NEIGHBORHOOD_MAX_ZOOM
+    assert_equal :none, map.focus_neighborhood(nil)
   end
 
   def test_draw_calls_without_raising

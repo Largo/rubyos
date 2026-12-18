@@ -21,6 +21,9 @@ const SCENARIOS = {
     name: 'QA & Debug',
     views: ['desktop', 'tablet', 'mobile'],
     apps: { desktop: 'Code', tablet: 'X-ray', mobile: 'Checkers' },
+    sources: { desktop: { url: 'scenarios/checkers.rb', name: 'checkers.rb' } },
+    xray: { tablet: 'Checkers' },
+    autoStart: ['mobile'],
   },
   math: {
     name: 'Math Homework',
@@ -47,6 +50,28 @@ let currentLayoutMode = null;
 let generation = 0;
 let teardownChain = Promise.resolve();
 let resizeQueued = false;
+
+// A shared-program address: Code opens the text named without saving or running it.
+function sharedCodeAddress(text, name) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const encoded = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const url = new URL(location.href);
+  url.searchParams.delete('app');
+  url.hash = `code=${encoded}&name=${encodeURIComponent(name)}`;
+  return url.href;
+}
+
+function addressWithParam(app, key, value) {
+  const url = new URL(location.href);
+  url.hash = '';
+  url.searchParams.set('app', app);
+  url.searchParams.set(key, value);
+  return url.href;
+}
 
 function canonicalize(views) {
   const wanted = new Set(views.map((view) => String(view).trim().toLowerCase()));
@@ -349,18 +374,42 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
 
   const resetDisk = new URLSearchParams(location.search).get('disk') === 'new';
   const scenarioSpec = scenario ? SCENARIOS[scenario] : null;
+
+  // A scenario source is fetched once as a shared program (never run).
+  const sourceAddresses = {};
+  if (scenarioSpec?.sources) {
+    for (const [view, source] of Object.entries(scenarioSpec.sources)) {
+      try {
+        const response = await fetch(source.url, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        sourceAddresses[view] = sharedCodeAddress(await response.text(), source.name);
+      } catch (error) {
+        console.warn(`Scenario source ${source.url} did not load`, error);
+      }
+    }
+    if (token !== generation) return;
+  }
+
   const instances = [];
   for (const view of selection) {
     const { frame, canvas, statusEl, stateEl } = createFrame(view);
     frames.set(view, frame);
     const logEl = createInstanceLog(view);
+    const launchApp = scenarioSpec?.apps?.[view] ?? null;
+    let launchAddr = sourceAddresses[view] ?? null;
+    if (!launchAddr && scenarioSpec?.xray?.[view] && launchApp === 'X-ray') {
+      launchAddr = addressWithParam('X-ray', 'xray', scenarioSpec.xray[view]);
+    }
+    const autoStart = scenarioSpec?.autoStart === true
+      || (Array.isArray(scenarioSpec?.autoStart) && scenarioSpec.autoStart.includes(view));
     const instance = createInstance(view, {
       canvas,
       statusEl,
       logEl,
       resetDisk,
-      launchApp: scenarioSpec?.apps?.[view] ?? null,
-      autoStart: Boolean(scenarioSpec?.autoStart),
+      launchApp,
+      launchAddress: launchAddr,
+      autoStart,
       onLog: (line) => { globalLog.textContent += `${line}\n`; },
       onState: (state, text) => updateFrameState(frame, stateEl, state, text),
       onFocus: (focused) => setFocused(focused),

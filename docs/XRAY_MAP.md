@@ -124,9 +124,10 @@ Spinel-safe Ruby subset.
 ## Keys and limits
 
 In map mode (when `GraphMapData.present?`): `M` toggles list/map, arrows or
-`WASD` pan, `+`/`-` or the wheel zoom, `Home` resets the fit, click selects the
-nearest node, drag pans, and `Enter` opens a selected class/module in the
-X-ray list when its label matches. Existing list-mode keys are unchanged.
+`WASD` pan, `+`/`-` or the wheel zoom, `F` centers and zooms in on the selected
+node's community, `Home` resets the fit, click selects the nearest node, drag
+pans, and `Enter` opens a selected class/module in the X-ray list when its
+label matches. Existing list-mode keys are unchanged.
 
 Limits: starter 2D view only; no editing or 3D; unsupported graph relations
 are folded into the displayed five as described above; labels are not drawn

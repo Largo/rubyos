@@ -58,4 +58,6 @@ $EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$
   -o "$B/site/rubyos.js"
 # enough of web/ to try it: python3 -m http.server will not do, the page needs the headers of web/serve.py
 cp web/index.html web/native.js web/desktop.js web/instance.js web/kernel-worker.js web/sound.js web/disk.js web/net.js web/style.css web/coi-serviceworker.js "$B/site/"
+mkdir -p "$B/site/scenarios"
+cp apps/checkers.rb "$B/site/scenarios/checkers.rb"
 ls -l "$B/site"

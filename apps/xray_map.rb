@@ -10,6 +10,7 @@ class XrayMap
   WHEEL_ZOOM = 20
   ZOOM_MIN = 20
   ZOOM_MAX = 600
+  NEIGHBORHOOD_MAX_ZOOM = 500
   HIT_RADIUS = 12
   MIN_RADIUS = 3
   MAX_RADIUS = 8
@@ -85,6 +86,40 @@ class XrayMap
     @zoom = 100
     @pan_x = 0
     @pan_y = 0
+  end
+
+  # Centers the selected node's community and zooms it into view.
+  def focus_neighborhood(node = @selected)
+    return :none unless available? && node
+
+    community = node.community.to_i
+    min_x = node.x.to_i
+    max_x = min_x
+    min_y = node.y.to_i
+    max_y = min_y
+    @nodes.each do |other|
+      next unless other.community.to_i == community
+
+      x = other.x.to_i
+      y = other.y.to_i
+      min_x = x if x < min_x
+      max_x = x if x > max_x
+      min_y = y if y < min_y
+      max_y = y if y > max_y
+    end
+    span_x = [max_x - min_x, 1].max
+    span_y = [max_y - min_y, 1].max
+    avail_w = [@rect_w - (2 * MAP_PAD), 1].max
+    avail_h = [@rect_h - (2 * MAP_PAD), 1].max
+    desired = [avail_w * SCALE_UNIT / span_x, avail_h * SCALE_UNIT / span_y].min
+    zoom = desired * 100 / [@fit_scale, 1].max
+    @zoom = zoom.clamp(100, NEIGHBORHOOD_MAX_ZOOM)
+    scale = current_scale
+    center_x = (min_x + max_x) / 2
+    center_y = (min_y + max_y) / 2
+    @pan_x = (-(((center_x - @center_x) * scale) / SCALE_UNIT)).clamp(-MAX_PAN, MAX_PAN)
+    @pan_y = (-(((center_y - @center_y) * scale) / SCALE_UNIT)).clamp(-MAX_PAN, MAX_PAN)
+    :changed
   end
 
   def current_scale = [@fit_scale * @zoom / 100, 1].max
@@ -242,6 +277,7 @@ class XrayMap
     when 'home'
       reset
       :changed
+    when 'f', 'F' then focus_neighborhood
     when 'enter' then @selected ? :open : :none
     else :none
     end
@@ -256,6 +292,7 @@ class XrayMap
       zoom_by(-ZOOM_STEP)
       :changed
     when 'm', 'M' then :list
+    when 'f', 'F' then focus_neighborhood
     else :none
     end
   end

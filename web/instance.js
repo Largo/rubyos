@@ -82,7 +82,7 @@ export function createInstance(view, options) {
     height,
     manageStage: false,
     bindGlobal: false,
-    initialAddress: launchAddress(options.launchApp),
+    initialAddress: options.launchAddress || launchAddress(options.launchApp),
     onFocus: () => options.onFocus?.(view),
     onStatus: (text) => handleStatus(text),
   });

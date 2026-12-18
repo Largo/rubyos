@@ -10,6 +10,8 @@ QEMU=${QEMU:-web/qemu}
 rm -rf "$OUT"
 mkdir -p "$OUT/qemu" "$OUT/rom" "$OUT/vendor"
 cp web/*.html web/*.js web/style.css "$OUT/"
+mkdir -p "$OUT/scenarios"
+cp apps/checkers.rb "$OUT/scenarios/checkers.rb"
 cp build-wasm/site/rubyos.js build-wasm/site/rubyos.wasm "$OUT/"
 cp web/vendor/* "$OUT/vendor/"
 cp build/rubyos.elf "$OUT/"

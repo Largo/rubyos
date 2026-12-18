@@ -18,7 +18,7 @@ class Xray < App
   MAP_BTN_W = 62
   FIRST_CLASS = 'Raster'.freeze
   HINT = 'Tab or ← →: pane   ↑ ↓ PgUp PgDn Home End: move   S: sort by size or name'.freeze
-  MAP_HINT = 'M: list   arrows: pan   +/-: zoom   Home: fit   click: select   Enter: open'.freeze
+  MAP_HINT = 'M: list   arrows: pan   +/-: zoom   F: focus   Home: fit   click: select   Enter: open'.freeze
 
   # @rbs (Integer) -> String
   def self.bytes_text(bytes)
@@ -261,6 +261,31 @@ class Xray < App
       @map.select_by_label(chosen_class.name) unless @classes.empty?
     end
     invalidate
+  end
+
+  # Opens an X-ray class selected and, when the map is available, switches to
+  # Map zoomed to that class's community. Used by share/scenario addresses.
+  def focus_class_map(label)
+    text = label.to_s
+    return false if text.empty? || @classes.empty?
+
+    index = nil
+    @classes.each_with_index { |klass, at| index = at if klass.name.to_s == text }
+    return false if index.nil?
+
+    pick = @class_order.index(index)
+    return false if pick.nil?
+
+    @focus = CLASSES
+    choose_class(pick)
+    if map_shown?
+      @map_mode = true
+      @map.layout(0, pane_top, view_w, pane_h)
+      @map.select_by_label(chosen_class.name)
+      @map.focus_neighborhood
+    end
+    invalidate
+    true
   end
 
   def open_map_selection
