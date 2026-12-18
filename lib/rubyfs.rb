@@ -104,6 +104,7 @@ class RubyFS
   # A disk that stops answering does nothing from then on (Disk#failed?),
   # so the methods here run their reads and writes without asking each time.
   def state = @disk.failed? ? FAILED : @state
+  def disk = @disk
   def ready? = state == READY
 
   # true when this boot found a blank disk and formatted it

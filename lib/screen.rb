@@ -128,6 +128,8 @@ module Screen
     screen_h = info(HEIGHT)
     pitch = info(PITCH)
     base = HW.hw_map_screen(info(ADDRESS), pitch * screen_h)
+    return draw_unseen(width, height, (width * height * 4) + HostLink::SIZE) if base == 0 # at 1 TB or above
+
     Display.layout(pitch, swapped_order?)
     blacken(base, pitch * screen_h)
     @width = [width, screen_w].min

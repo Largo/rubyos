@@ -173,6 +173,9 @@ module PCI
   BUSES = 256
   SLOTS = 32
   MULTI_FUNCTION = 0x80 # in the header type: functions 1 to 7 may exist
+  # Device memory from 1 TB up can't be mapped: the kernel's heap has those
+  # addresses (VBASE in kernel.c). A device there is treated as unset.
+  MAPPABLE_LIMIT = 0x100_0000_0000
 
   NAMES = { 0x80861237 => 'Intel 440FX host bridge', 0x80867000 => 'Intel PIIX3 ISA bridge',
             0x80867010 => 'Intel PIIX3 IDE', 0x80867111 => 'Intel PIIX4 IDE', 0x80867113 => 'Intel PIIX4 ACPI',
@@ -301,7 +304,8 @@ module PCI
     address = low & 0xFFFFFFF0
     return address unless wide?(low) && n < 5
 
-    address | (read(device, 0x10 + ((n + 1) * 4)) << 32)
+    address |= read(device, 0x10 + ((n + 1) * 4)) << 32
+    address >= MAPPABLE_LIMIT ? 0 : address
   end
 
   # the address of memory region n, which may lie above 4 GB; 0 when the

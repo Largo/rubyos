@@ -127,7 +127,8 @@ module Acpi
 
   def self.scan_region(start, length)
     length = MAX_SEARCHED if length > MAX_SEARCHED
-    HW.hw_map(start, length) if start + length > LOW_MEMORY
+    return 0 if start + length > LOW_MEMORY && HW.hw_map(start, length) == 0
+
     scan(start, length)
   end
 
@@ -185,12 +186,12 @@ module Acpi
   def self.mapped_table?(address)
     return false if address == 0
 
-    HW.hw_map(address, HEADER_SIZE) if address >= LOW_MEMORY
+    return false if address >= LOW_MEMORY && HW.hw_map(address, HEADER_SIZE) == 0
+
     length = table_length(address)
     return false if length < HEADER_SIZE || length > 0x100000
 
-    HW.hw_map(address, length) if address >= LOW_MEMORY
-    true
+    address < LOW_MEMORY || HW.hw_map(address, length) != 0
   end
 
   def self.table_length(address) = HW.hw_peek32(address + 4)

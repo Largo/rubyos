@@ -36,12 +36,15 @@ static u64 frame(void){
   u64 *p=(u64*)f; for (int i=0;i<512;i++) p[i]=0;
   return f;
 }
-/* the entry for va at the level of shift: 12 = its page, 21 = its page table */
+/* the entry for va at the level of shift: 12 = its page, 21 = its page table;
+   0 where a large page (device memory, hw_map) covers va, which has no table below */
+#define LARGE 0x80UL
 static u64 *entry(u64 va, int shift, int make){
   u64 *t = pml4;
   for (int s=39; s>shift; s-=9){
     u64 *e=&t[(va>>s)&511];
     if (!(*e&1)) { if(!make) return 0; *e = frame()|3; }
+    if (*e&LARGE) return 0;
     t=(u64*)(*e & ~0xFFFUL);
   }
   return &t[(va>>shift)&511];
@@ -52,7 +55,7 @@ static void unframe(u64 f){ *(u64*)f=free_list; free_list=f; used_frames--; }
 static void release(u64 va, u64 len){
   for (u64 a=va,e=va+len; a<e; ){
     u64 next=(a|0x1FFFFF)+1, *pd=entry(a,21,0);
-    if (!pd || !(*pd&1)) { a=next; continue; }
+    if (!pd || !(*pd&1) || (*pd&LARGE)) { a=next; continue; }
     u64 *t=(u64*)(*pd&~0xFFFUL), first=a; int used=0;
     for (; a<e && a<next; a+=PAGE){
       u64 *p=&t[(a>>12)&511], old=*p; *p=0;
@@ -80,8 +83,8 @@ struct iframe { u64 ip, cs, fl, sp, ss; };
 __attribute__((interrupt)) static void on_fault(volatile struct iframe *f, u64 err){
   u64 va; __asm__ volatile("mov %%cr2,%0":"=r"(va));
   if (!(err&1) && va>=VBASE && va<vnext){ faults++; u64 *p=pte(va,1);
-    if (*p!=GUARD) { *p=frame()|3; return; }
-    if (segv_handler && alt_sp) { fault_va=va; f->ip=(u64)deliver_segv; f->sp=alt_sp-8; return; } }
+    if (p && *p!=GUARD) { *p=frame()|3; return; }
+    if (p && segv_handler && alt_sp) { fault_va=va; f->ip=(u64)deliver_segv; f->sp=alt_sp-8; return; } }
   say("\nPANIC: page fault at "); hex(va); say(" rip "); hex(f->ip); say("\n"); halt();
 }
 __attribute__((interrupt)) static void on_gp(struct iframe *f, u64 err){ say("\nPANIC: #GP rip "); hex(f->ip); say("\n"); halt(); }
@@ -238,15 +241,20 @@ void hw_hlt(void){ __asm__ volatile("hlt"); }
 long hw_ticks(void){ return ticks; }
 long hw_key(void){ return kr==kw ? -1 : keys[kr++]; }
 long hw_mouse(void){ return mr==mw ? -1 : mice[mr++]; }
-/* device memory (a PCI BAR) above the first GB: identity-mapped, 2 MB pages */
+/* device memory (a PCI BAR) above the first GB: identity-mapped, 2 MB pages.
+   0 for memory at or above VBASE (1 TB), where the heap's addresses begin:
+   mapped there, the device and the heap would overwrite each other */
+static int mappable(long phys, long len){ return phys>=0 && len>=0 && (u64)phys+len<=VBASE; }
 long hw_map(long phys, long len){
-  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(!(*e&1)) { *e=a|0x83|0x18; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  if (!mappable(phys,len)) return 0;
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x18; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
   return phys;
 }
 /* the screen: the same, but write-combining (PAT entry 1, see kmain), so the
    CPU sends pixel stores in bursts instead of one at a time */
 long hw_map_screen(long phys, long len){
-  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(!(*e&1)) { *e=a|0x83|0x08; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  if (!mappable(phys,len)) return 0;
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x08; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
   return phys;
 }
 long hw_boot_info(long n){ return n>=0 && n<11 ? (long)boot_fb[n] : 0; }

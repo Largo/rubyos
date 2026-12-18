@@ -155,10 +155,14 @@ class AhciDisk < DmaDisk
 
   # Takes the port from the firmware and asks the disk who it is. Leaves
   # @blocks at 0 when there is no SATA disk, or it does not answer.
+  # Every port is stopped first, an empty one too: UEFI firmware leaves FIS
+  # receiving on, into its own memory, which RubyOS hands out as RAM. A disk
+  # whose link came up later would write its first FIS into that memory.
   def start_port(spin_up)
+    return unless stopped?
+
     spin_port_up if spin_up
     return unless read_port(SATA_STATUS) & 0x0F == DEVICE_PRESENT
-    return unless stopped?
 
     @memory = HW.hw_dma(4096)
     @buffer = HW.hw_dma(BUFFER_BYTES)

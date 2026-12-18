@@ -98,7 +98,8 @@ module SystemTimer
     base = Acpi.hpet_base
     return ReferenceCounter.new(1, 0, 0, 0) if base == 0
 
-    HW.hw_map(base, 0x400)
+    return ReferenceCounter.new(1, 0, 0, 0) if HW.hw_map(base, 0x400) == 0 # at 1 TB or above
+
     period = HW.hw_peek32(base + 4)
     # an HPET counts at 10 MHz or more, a period of at most 100 ns; a missing one reads all ones
     return ReferenceCounter.new(1, 0, 0, 0) if period < 1_000_000 || period > 100_000_000

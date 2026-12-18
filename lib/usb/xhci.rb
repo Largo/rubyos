@@ -46,6 +46,7 @@ class Xhci
   POWERED = 1 << 9
   LINK_STATE_WRITE = 1 << 16
   RESET_DONE = 1 << 21
+  CONNECT_CHANGED = 1 << 17
   CHANGE_BITS = 0x7F << 17 # writing 1 clears them
 
   # extended capabilities
@@ -201,6 +202,8 @@ class Xhci
 
   def port_status(port) = HW.hw_peek32(port_register(port))
   def connected?(port) = port_status(port) & CONNECTED != 0
+  # a device was plugged in or pulled out since the port was last acknowledged
+  def connect_changed?(port) = port_status(port) & CONNECT_CHANGED != 0
   def usb3_port?(port) = @usb3_ports.include?(port)
 
   # clears what changed, so the next change makes a new event

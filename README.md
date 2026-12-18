@@ -332,7 +332,9 @@ QEMU and VirtualBox only. If you try it, your report is what tells whether it wo
 **Your disks are safe.** RubyOS writes only to a disk that is blank in its first 128 KB or that already
 holds RubyOS's own format. A disk with anything else on it (Windows, Linux, a partition table) is
 left untouched, read but never written: the log says "Unknown disk left untouched", and your files
-then stay in memory until you switch off. RubyOS installs nothing; it runs from the stick.
+then stay in memory until you switch off. RubyOS installs nothing; it runs from the stick. Only
+`files.format_disk('MODEL')` typed at `irb`, with the disk's model spelled out, erases such a disk
+(see docs/DISK.md); don't do that to a disk you want to keep.
 
 **Write the image to a USB stick** (everything on the stick is lost):
 

@@ -59,7 +59,10 @@ What the disk turned out to be decides the rest:
 `RubyOS.files.persistent?` tells which it is, `files.storage` says it in words (the Files app's
 status bar shows that), `files.unsaved?` whether changes are still waiting, and
 `files.disk_free_bytes` / `files.disk_bytes` give the room. To take over a disk that RubyOS refused,
-type `files.format_disk` at the `irb` prompt: it erases the disk and saves the files in memory to it.
+type `files.format_disk` at the `irb` prompt: it erases nothing, but names the disk and its model.
+Then `files.format_disk('MODEL')`, with that model typed out, erases the disk and saves the files in
+memory to it. On a PC the refused disk is usually the SSD with the PC's own system on it, so look at
+the name first: formatting it destroys that system.
 
 A file that does not fit (disk full, 128 files, a name over 48 bytes) stays in memory, with a
 toast; one that was left out for lack of room is tried again after the next removal.

@@ -11,6 +11,10 @@ module Usb
   @keyboards = []
   @mice = []
   @hubs = []
+  # Root ports whose device failed to set up, as (PCI device << 8) | port.
+  # Retried only when a device is plugged in anew: the reset itself queues
+  # a port event, and retrying on that would reset the device every frame.
+  @failed_ports = []
   @scancodes = []
   @moves = []
 
@@ -67,11 +71,24 @@ module Usb
   # a device was plugged into a root port, or pulled out
   def self.root_port_changed(controller, port)
     connected = controller.connected?(port)
+    plugged_anew = controller.connect_changed?(port)
     controller.acknowledge_port(port)
-    known = @devices.any? { |device| device.controller.pci_device == controller.pci_device && device.root_port == port }
+    failed_key = (controller.pci_device << 8) | port
+    @failed_ports.delete(failed_key) if plugged_anew || !connected
+    known = root_device?(controller, port)
     forget_below(controller, port, 0, 0) if known && !connected
-    return if known || !connected
+    return if known || !connected || @failed_ports.include?(failed_key)
 
+    attach_root(controller, port)
+    @failed_ports << failed_key unless root_device?(controller, port)
+  end
+
+  def self.root_device?(controller, port)
+    @devices.any? { |device| device.controller.pci_device == controller.pci_device && device.root_port == port }
+  end
+
+  # resets the device on a root port and sets it up
+  def self.attach_root(controller, port)
     speed = controller.reset_port(port)
     if speed == 0
       Serial.log "usb: port #{port}: no answer to the reset"
