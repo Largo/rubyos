@@ -51,7 +51,10 @@ wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
 nm -S "$B/ruby.o" > "$B/xray_sizes.txt"
 ruby tools/xray.rb x86-64 "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
 $CC -O2 -fno-pie -c "$B/xray_data.c" -o "$B/xray.o"
+# X-ray's 2D map: the graph index projected to nodes, edges and a layout
+ruby tools/graph_map.rb "${GRAPH_BIN:-graphify-out/graph.bin}" "$B/graph_map.c"
+$CC -O2 -fno-pie -c "$B/graph_map.c" -o "$B/graph_map.o"
 $CC -static -no-pie -Wl,-T,kernel.ld -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
-  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/xray.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
+  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/xray.o" "$B/graph_map.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
 objcopy -O elf32-i386 "$B/rubyos64.elf" "$B/rubyos.elf" # QEMU's -kernel wants a 32-bit container
 ls -l "$B/rubyos.elf"

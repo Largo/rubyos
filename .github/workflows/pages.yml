@@ -30,6 +30,8 @@ jobs:
       - run: ruby test/race_test.rb
       - run: ruby tools/race_sources.rb --check
       - run: ruby test/xray_test.rb
+      - run: ruby test/graph_map_test.rb
+      - run: ruby test/xray_map_test.rb
 
   build:
     runs-on: ubuntu-24.04
@@ -38,6 +40,18 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
+      - name: Build the graph index
+        run: |
+          mkdir -p graphify-out
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" ghcr.io/jpeckenpaugh/gfy-index@sha256:d44374237ca4d77feb97846d0287f63fe67c12ffe985431a64447a80ba0a0335 build /work --out /work/graphify-out
+      - name: Upload graph index artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rubyos-graph-index
+          path: |
+            graphify-out/graph.bin
+            graphify-out/graph.json
+            graphify-out/GRAPH_REPORT.md
       - run: sudo apt-get update && sudo apt-get install -y musl-tools grub-pc-bin grub-common xorriso
       - name: Cache Spinel and Fluxpinel
         uses: actions/cache@v4
