@@ -115,6 +115,7 @@ module RubyOS
 
     width = HW.hw_viewport_width
     height = HW.hw_viewport_height
+    Gfx.mobile = width <= 480
     lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (width * height * 4) + HostLink::SIZE)
     Display.mode(width, height)
     @host_link = HostLink.new(lfb, width, height)

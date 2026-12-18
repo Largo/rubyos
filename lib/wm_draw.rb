@@ -259,7 +259,18 @@ class WM
     @buttons.each_with_index do |win, index|
       draw_taskbar_button(back, win, BUTTONS_LEFT + (index * slot), top, slot - BUTTON_GAP)
     end
-    draw_clock(back, top) if @clip.right > @w - CLOCK_W - SHOW_DESKTOP_W
+    draw_settings_button(back, top)
+    draw_clock(back, top) if @clip.right > clock_left
+  end
+
+  def draw_settings_button(back, top)
+    rect = settings_button_rect
+    return if hidden?(rect, 0)
+
+    back.rrect(rect.left + 2, top + 6, rect.width - 4, 36, 8, @hot_settings ? 0x40FFFFFF : 0x18FFFFFF)
+    app = RubyOS.sample('Settings')
+    WM.draw_icon(back, rect.left + ((rect.width - SETTINGS_ICON) / 2), top + 12, SETTINGS_ICON,
+                 app.icon_color, app.icon_glyph)
   end
 
   # a small ruby
@@ -287,9 +298,14 @@ class WM
   end
 
   def draw_clock(back, top)
-    left = @w - CLOCK_W - SHOW_DESKTOP_W + 30
-    back.text(left, top + 7, @clock, Theme::TEXT, Gfx::BOLD)
-    back.text(left, top + 26, Clock.date_label, Theme::DIM, Gfx::SMALL)
+    time = clock_time_text
+    date = Clock.date_label
+    time_h = Gfx.font(Gfx::CLOCK_TIME).line_height
+    date_h = Gfx.font(Gfx::CLOCK_DATE).line_height
+    gap = [(TASKBAR_H - time_h - date_h) / 2, 2].max
+    left = clock_right - clock_text_width
+    back.text(left, top + gap, time, Theme::TEXT, Gfx::CLOCK_TIME)
+    back.text(left, top + gap + time_h, date, Theme::DIM, Gfx::CLOCK_DATE)
     back.fill(@w - SHOW_DESKTOP_W, top + 8, 1, TASKBAR_H - 16, 0x40FFFFFF) # the "show desktop" strip
   end
 

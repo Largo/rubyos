@@ -144,7 +144,7 @@ class WM
     Tour.visitor_took_over? # and at their first click, which then does what it always does
     double = double_click?(x, y) || clicks >= 2
     return if @menu_open && menu_consumed?(x, y)
-    return taskbar_click(x) if y >= bar_top
+    return taskbar_click(x, y) if y >= bar_top
 
     win = window_at(x, y)
     if win
@@ -303,6 +303,7 @@ class WM
     hover_client(win && win.in_client?(x, y) ? win : nil, x, y)
     on_desktop = win.nil? && y < bar_top && !(@menu_open && menu_contains?(x, y))
     hover_icon(on_desktop ? icon_at(x, y) : -1)
+    hover_settings(y >= bar_top && point_in?(settings_button_rect, x, y))
     hover_menu(menu_item_at(x, y)) if @menu_open
   end
 

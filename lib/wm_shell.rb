@@ -13,7 +13,10 @@ class WM
   MENU_FOOT_H = 48
   START_W = 56          # the start button's part of the taskbar
   BUTTONS_LEFT = 64     # where the window buttons begin
-  CLOCK_W = 150
+  CLOCK_PAD = 10
+  CLOCK_GAP = 8
+  SETTINGS_BUTTON_W = 32
+  SETTINGS_ICON = 24
   SHOW_DESKTOP_W = 12   # the strip at the right end of the taskbar
   BUTTON_SLOT = 168     # a window button and the gap after it, when there is room
   BUTTON_GAP = 8
@@ -32,6 +35,7 @@ class WM
     @menu_hot = -1
     @menu_page = 0
     @hot_icon = -1
+    @hot_settings = false
     @icon_page = 0
     @switcher = []      # the windows to choose from while Alt is held, most recent first
     @switch_index = 0
@@ -41,16 +45,41 @@ class WM
 
   # ---- the taskbar ----
 
+  def clock_time_text = @clock.empty? ? Clock.label : @clock
+
+  def clock_text_width
+    [Gfx.text_width(clock_time_text, Gfx::CLOCK_TIME),
+     Gfx.text_width(Clock.date_label, Gfx::CLOCK_DATE)].max
+  end
+
+  def clock_right = @w - SHOW_DESKTOP_W - CLOCK_PAD
+  def clock_left = clock_right - clock_text_width
+
+  def settings_button_rect
+    right = clock_left - CLOCK_GAP
+    Rect.new(right - SETTINGS_BUTTON_W, bar_top, right, bar_top + TASKBAR_H)
+  end
+
+  def hover_settings(active)
+    return if @hot_settings == active
+
+    @hot_settings = active
+    rect = settings_button_rect
+    damage(rect.left - 4, bar_top, rect.width + 8, TASKBAR_H)
+  end
+
   # the width of a window button with its gap: they shrink to fit
   def button_slot
-    room = @w - BUTTONS_LEFT - CLOCK_W - SHOW_DESKTOP_W
+    room = settings_button_rect.left - BUTTONS_LEFT
     count = [@buttons.size, 1].max
     [BUTTON_SLOT, room / count].min
   end
 
-  def taskbar_click(x)
+  def taskbar_click(x, y)
     if x < START_W
       toggle_menu
+    elsif point_in?(settings_button_rect, x, y)
+      RubyOS.launch('Settings')
     elsif x >= @w - SHOW_DESKTOP_W
       toggle_desktop
     else

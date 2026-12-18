@@ -201,8 +201,10 @@ class WM
       @clock_checked = now
       time = Clock.label
       if time != @clock
+        old_left = settings_button_rect.left
         @clock = time
-        damage(@w - 160, bar_top, 160, TASKBAR_H)
+        left = [old_left, settings_button_rect.left].min
+        damage(left, bar_top, @w - left, TASKBAR_H)
       end
     end
     expire_toasts(now)
