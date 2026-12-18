@@ -42,7 +42,7 @@ module HW
   def self.hw_peek16(address) = hw_peek8(address) | (hw_peek8(address + 1) << 8)
   def self.hw_peek32(address) = hw_peek16(address) | (hw_peek16(address + 2) << 16)
   def self.hw_map(address, _length) = address
-  def self.hw_boot_info = @boot_info
+  def self.hw_multiboot = @boot_info
 
   def self.poke(address, bytes)
     bytes.each_with_index { |byte, i| @memory[address + i] = byte }
