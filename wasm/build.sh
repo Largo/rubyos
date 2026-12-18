@@ -54,5 +54,5 @@ $EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$
   -sSTACK_SIZE=8MB -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB \
   -o "$B/site/rubyos.js"
 # enough of web/ to try it: python3 -m http.server will not do, the page needs the headers of web/serve.py
-cp web/index.html web/native.js web/desktop.js web/kernel-worker.js web/sound.js web/disk.js web/net.js web/style.css web/coi-serviceworker.js "$B/site/"
+cp web/index.html web/native.js web/desktop.js web/instance.js web/kernel-worker.js web/sound.js web/disk.js web/net.js web/style.css web/coi-serviceworker.js "$B/site/"
 ls -l "$B/site"
