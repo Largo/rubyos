@@ -22,6 +22,12 @@ module Gfx
   SMALL = 3
   TITLE = 4
   HUGE = 5
+  CLOCK_TIME = 6
+  CLOCK_DATE = 7
+  MOBILE_FONT_PERCENT = 75
+  MOBILE_CLOCK_PERCENT = 50
+  @mobile = false
+  @scaled_fonts = {}
 
   def self.rgb(red, green, blue, alpha = 255)
     (alpha.to_i << 24) | (red.to_i << 16) | (green.to_i << 8) | blue.to_i

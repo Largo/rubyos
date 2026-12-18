@@ -12,41 +12,86 @@
 <meta property="og:url" content="https://largo.github.io/rubyos/">
 <meta property="og:image" content="https://largo.github.io/rubyos/screenshot.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=0.3.1b">
 </head>
-<body>
-<main>
-  <header>
-    <h1>RubyOS</h1>
-    <p>An operating system written in Ruby, with a desktop, a Ruby editor (F5 runs), games and more.
-      On a PC its kernel boots on x86-64. Here the same Ruby is compiled to WebAssembly and runs in
-      your browser directly, with no emulator in between.</p>
+<body class="hyvisor">
+<main id="app" class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <strong>RubyOS</strong>
+      <span id="focus-name" aria-live="polite">No frame focused</span>
+    </div>
+    <div class="actions">
+      <button id="paste" type="button" title="Puts your clipboard's text into the focused RubyOS instance and pastes it there">Paste from my clipboard</button>
+      <button id="fullscreen" type="button" title="Full screen for the focused instance">Full screen</button>
+      <button id="info" type="button" title="About RubyOS and how it works in the browser">About</button>
+      <button id="experiences" type="button" title="Choose a different RubyOS experience">Experiences</button>
+    </div>
   </header>
-  <div id="stage">
-    <canvas id="screen" width="1280" height="720" tabindex="0"></canvas>
-    <div id="status">Loading…</div>
+  <div id="workspace">
+    <div id="dashboard" class="dashboard" aria-live="polite"></div>
   </div>
-  <p class="hint">Click the screen, then use the mouse and keyboard. Double-click an icon to open an app.
-    <button id="paste" type="button" title="Puts your clipboard's text into RubyOS and pastes it there">Paste from my clipboard</button>
-    <button id="fullscreen" type="button">Full screen</button>
-    What you copy inside RubyOS goes to your clipboard too.
-    In Code, Share (F8) copies a link that opens your program here for someone else: it is shown to them, not run.</p>
-  <h2>What is different from the PC</h2>
-  <p>The window manager, the apps, the drivers, the scheduler and the live Ruby prompt are the same
-    code. The drivers find a screen, a clock, a sound card, a hard disk and a network card. The disk is kept in this
-    browser's storage, so your files are still there when you come back. The network card's cable ends in this page: RubyOS sends real
-    network packets, and the page answers as its router and makes the web requests for it, so only servers that
-    let other sites read them answer (the Weather app's does). It needs a recent browser: Ruby's Fibers switch stacks with JSPI, and
-    integers are 64 bits wide thanks to 64-bit memory.</p>
-  <p>The PC kernel itself also runs in the browser, slowly, inside an emulator:
-    <a href="pc.html">RubyOS in QEMU Wasm</a>.</p>
-  <p>Source, and how to run it in QEMU on your computer:
-    <a href="https://github.com/Largo/rubyos">github.com/Largo/rubyos</a>.
-    Or download the <a href="rubyos.iso">CD image</a> (about 25 MB) and boot it in QEMU; it is for virtual
-    machines, not for real PCs.</p>
-  <details><summary>Kernel log</summary><pre id="log"></pre></details>
 </main>
-<script src="coi-serviceworker.js"></script>
-<script type="module" src="native.js"></script>
+
+<div id="about" class="overlay" role="dialog" aria-modal="true" aria-labelledby="about-title">
+  <div class="overlay-card about-card">
+    <header>
+      <h1 id="about-title">RubyOS</h1>
+      <p>An operating system written in Ruby, with a desktop, a Ruby editor (F5 runs), games and more.
+        On a PC its kernel boots on x86-64. Here the same Ruby is compiled to WebAssembly and runs in
+        your browser directly, with no emulator in between.</p>
+    </header>
+    <div class="about-actions">
+      <button id="about-choose" class="primary" type="button">Choose an Experience</button>
+      <button id="about-close" type="button" hidden>Back to RubyOS</button>
+    </div>
+    <p class="hint">Click a frame to focus it, then use the mouse and keyboard there. Double-click an icon to open an app.
+      Use <strong>Paste from my clipboard</strong> to put your clipboard's text into the focused RubyOS instance and paste it there,
+      and <strong>Full screen</strong> to fill the display with the focused instance.
+      What you copy inside RubyOS goes to your clipboard too.
+      In Code, Share (F8) copies a link that opens your program here for someone else: it is shown to them, not run.</p>
+    <h2>What is different from the PC</h2>
+    <p>The window manager, the apps, the drivers, the scheduler and the live Ruby prompt are the same
+      code. The drivers find a screen, a clock, a sound card, a hard disk and a network card. The disk is kept in this
+      browser's storage, so your files are still there when you come back. The network card's cable ends in this page: RubyOS sends real
+      network packets, and the page answers as its router and makes the web requests for it, so only servers that
+      let other sites read them answer (the Weather app's does). It needs a recent browser: Ruby's Fibers switch stacks with JSPI, and
+      integers are 64 bits wide thanks to 64-bit memory.</p>
+    <p>The PC kernel itself also runs in the browser, slowly, inside an emulator:
+      <a href="pc.html">RubyOS in QEMU Wasm</a>.</p>
+    <p>Source, and how to run it in QEMU on your computer:
+      <a href="https://github.com/Largo/rubyos">github.com/Largo/rubyos</a>.
+      Or download the <a href="rubyos.iso">CD image</a> (about 25 MB) and boot it in QEMU; it is for virtual
+      machines, not for real PCs.</p>
+    <details><summary>Kernel log</summary><pre id="log"></pre><div id="instance-logs"></div></details>
+  </div>
+</div>
+
+<div id="chooser" class="overlay chooser" role="dialog" aria-modal="true" aria-labelledby="chooser-title" hidden>
+  <div class="overlay-card chooser-card">
+    <h2 id="chooser-title">Choose your RubyOS experience</h2>
+    <p>Pick one viewport or a combination. Each view boots its own independent RubyOS instance.</p>
+    <div class="choices">
+      <button type="button" data-views="mobile"><strong>Mobile</strong><span>360 × 480</span></button>
+      <button type="button" data-views="tablet"><strong>Tablet</strong><span>768 × 1024</span></button>
+      <button type="button" data-views="desktop"><strong>Desktop</strong><span>1280 × 720</span></button>
+      <button type="button" data-views="desktop,mobile"><strong>Desktop + Mobile</strong><span>1280 × 720 · 360 × 480</span></button>
+      <button type="button" data-views="desktop,tablet"><strong>Desktop + Tablet</strong><span>1280 × 720 · 768 × 1024</span></button>
+      <button type="button" data-views="mobile,tablet"><strong>Mobile + Tablet</strong><span>360 × 480 · 768 × 1024</span></button>
+      <button type="button" data-views="desktop,tablet,mobile"><strong>Desktop + Tablet + Mobile</strong><span>1280 × 720 · 768 × 1024 · 360 × 480</span></button>
+    </div>
+    <h3 class="chooser-subtitle">Scenarios</h3>
+    <p class="chooser-subtext">Ready-made setups that open useful apps across the chosen views.</p>
+    <div class="choices scenarios">
+      <button type="button" data-scenario="gamer"><strong>Gamer</strong><span>Checkers on Mobile · Byte-Y-Mice on Desktop · Chess on Tablet</span></button>
+      <button type="button" data-scenario="qa"><strong>QA &amp; Debug</strong><span>checkers.rb in Code · X-ray map on Tablet · Checkers on Mobile</span></button>
+      <button type="button" data-scenario="math"><strong>Math Homework</strong><span>Notes on Desktop · Calculator on Mobile</span></button>
+    </div>
+  </div>
+</div>
+
+<script>window.coi = { coepCredentialless: () => true };</script>
+<script src="coi-serviceworker.js?v=0.3.1b"></script>
+<script type="module" src="native.js?v=0.3.1b"></script>
 </body>
 </html>

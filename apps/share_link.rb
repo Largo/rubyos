@@ -15,7 +15,7 @@
 require_relative '../lib/base64url'
 
 module ShareLink
-  ADDRESS_BYTES = 48 * 1024 # of an address from the host; a longer one is refused
+  ADDRESS_BYTES = 96 * 1024 # of an address from the host; a longer one is refused
   FINISHED = 0xFF           # the count of the event that ends an address
   DEFAULT_NAME = 'shared.rb'.freeze
   NAME_BYTES = 40           # RubyFS takes 48: room for the number of free_name
@@ -55,7 +55,7 @@ module ShareLink
     return RubyOS.wm.notify('This link is too long for RubyOS') if address.bytesize > ADDRESS_BYTES
 
     # the address arrives again when its #fragment changes: the app is opened once
-    open_app(parameter(address, 'app')) if @arrivals == 1
+    open_app(parameter(address, 'app'), address) if @arrivals == 1
     code = parameter(address, 'code')
     open_program(code, parameter(address, 'name')) unless code.empty?
   end
@@ -103,17 +103,26 @@ module ShareLink
   # ---- ?app=Name ----
 
   # "System Monitor" is also system-monitor, System%20Monitor and systemmonitor
-  def self.open_app(wanted)
+  def self.open_app(wanted, address = '')
     return if wanted.empty?
 
     Apps::NAMES.each do |name|
       next unless letters(name) == letters(wanted)
 
       Serial.log "share: the link opens #{name}"
-      RubyOS.launch(name)
+      app = RubyOS.launch(name)
+      focus_xray(app, parameter(address, 'xray')) if name == 'X-ray' && app
       return nil
     end
     RubyOS.wm.notify('This link asks for an app RubyOS does not have')
+  end
+
+  # ?app=X-ray&xray=Checkers selects that class and opens the map on its community.
+  def self.focus_xray(app, label)
+    return if label.empty?
+    return unless app.focus_class_map(label)
+
+    Serial.log "share: X-ray shows #{label} on the map"
   end
 
   def self.letters(text)

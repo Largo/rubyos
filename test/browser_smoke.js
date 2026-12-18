@@ -10,7 +10,10 @@ const { chromium } = require('playwright');
 
 const SITE = process.argv[2];
 const PORT = 8937;
-const URL = `http://127.0.0.1:${PORT}/?disk=new`;
+const PAGE = `http://127.0.0.1:${PORT}/`;
+const URL = `${PAGE}?disk=new&views=desktop`;
+// the old single-view alias still has to work, including reading the desktop disk
+const RELOAD_URL = `${PAGE}?viewport=desktop`;
 const TERMINAL_ICON = [66, 46]; // on the 1280x720 screen
 const PAINT_ICON = [170, 46];
 const PAINT_FILL_TOOL = [416, 317];
@@ -64,13 +67,59 @@ async function logged(page, text) {
   console.log(`ok: ${text}`);
 }
 
+async function chooser(page) {
+  await page.goto(PAGE);
+  await page.waitForSelector('#about:not([hidden])');
+  const about = await page.locator('#about').textContent();
+  if (!about.includes('What is different from the PC') || !about.includes('RubyOS in QEMU Wasm')) {
+    throw new Error('the initial overlay lacks the explanatory text');
+  }
+  await page.click('#about-choose');
+  await page.waitForSelector('#chooser:not([hidden])');
+  const options = page.locator('#chooser [data-views]');
+  if (await options.count() !== 7) throw new Error('the chooser does not offer exactly 7 experiences');
+  const labels = (await options.allTextContents()).join(' ');
+  for (const label of ['360 × 480', '768 × 1024', '1280 × 720']) {
+    if (!labels.includes(label)) throw new Error(`the chooser does not show ${label}`);
+  }
+  const scenarios = page.locator('#chooser [data-scenario]');
+  if (await scenarios.count() !== 3) throw new Error('the chooser does not offer exactly 3 scenarios');
+  const scenarioLabels = (await scenarios.allTextContents()).join(' ');
+  for (const label of ['Gamer', 'QA & Debug', 'Math Homework']) {
+    if (!scenarioLabels.includes(label)) throw new Error(`the chooser does not show the ${label} scenario`);
+  }
+  console.log('ok: explanatory overlay, 7-option chooser and 3 scenarios');
+}
+
 async function run() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1340, height: 900 } });
   page.on('pageerror', (error) => { throw error; });
 
+  await chooser(page);
   await page.goto(URL);
   await desktopUp(page);
+  const bridge = await page.evaluate(() => {
+    const host = window.RubyOSHost;
+    if (!host) return null;
+    const snapshot = host.getSnapshot();
+    return {
+      version: host.version,
+      frozen: Object.isFrozen(host),
+      phase: snapshot.phase,
+      views: snapshot.views,
+      device: snapshot.devices[0] || null,
+      scenarios: snapshot.scenarios.map((scenario) => scenario.id),
+      bridgeReady: host.getEvents(500).some((event) => event.type === 'bridge:ready'),
+    };
+  });
+  if (!bridge || bridge.version !== 1 || !bridge.frozen || !bridge.bridgeReady
+      || bridge.phase !== 'ready' || bridge.views.join(',') !== 'desktop'
+      || bridge.device?.state !== 'ready' || bridge.device?.canvasSelector !== '#screen'
+      || bridge.scenarios.join(',') !== 'gamer,qa,math') {
+    throw new Error(`host bridge snapshot is wrong: ${JSON.stringify(bridge)}`);
+  }
+  console.log('ok: host bridge ready with a complete snapshot');
   await logged(page, 'New disk formatted');
   await logged(page, 'net: address 10.0.2.15');
   await fillInPaint(page);
@@ -80,7 +129,7 @@ async function run() {
   await page.keyboard.type('files["smoke.txt"] = "kept"\n', { delay: 20 });
   await page.waitForTimeout(2000); // the disk task writes it, the page stores the disk
 
-  await page.goto(URL.replace('?disk=new', ''));
+  await page.goto(RELOAD_URL);
   await desktopUp(page);
   await logged(page, 'On disk');
   await openPrompt(page);

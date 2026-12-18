@@ -36,12 +36,11 @@ require_relative 'lib/wm_personal'
 require_relative 'lib/wallpapers'
 require_relative 'lib/preferences'
 require_relative 'lib/xray_data'
+require_relative 'lib/graph_map_data'
 require_relative 'apps/registry'
 
 module RubyOS
-  VERSION = '0.3'.freeze
-  W = 1280
-  H = 720
+  VERSION = '0.3.1'.freeze
 
   def self.wm = @wm
   def self.sched = @sched
@@ -55,10 +54,17 @@ module RubyOS
     @sink = app
   end
 
-  # the compiled apps, then the live apps the user installed
-  def self.app_names = InstalledApps.names
+  # every app that can be launched (including games behind Lodolite Games)
+  def self.all_app_names = InstalledApps.names
+
+  # the compiled apps, then the live apps the user installed; the games in the
+  # Lodolite Games launcher are left out of the top-level menu and desktop
+  def self.app_names
+    InstalledApps.names.reject { |name| Apps::GROUPED_IN_LAUNCHER.include?(name) }
+  end
+
   # the same without Welcome, which is in the start menu only
-  def self.desktop_names = InstalledApps.names.reject { |name| name == 'Welcome' }
+  def self.desktop_names = app_names.reject { |name| name == 'Welcome' }
 
   # one instance of each app, for its icon and title
   def self.sample(name)
@@ -108,15 +114,18 @@ module RubyOS
     HW.hw_sti
     Serial.log 'RubyOS: kernel up'
 
-    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (W * H * 4) + HostLink::SIZE)
-    Display.mode(W, H)
-    @host_link = HostLink.new(lfb, W, H)
+    width = HW.hw_viewport_width
+    height = HW.hw_viewport_height
+    Gfx.mobile = width <= 480
+    lfb = HW.hw_map(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (width * height * 4) + HostLink::SIZE)
+    Display.mode(width, height)
+    @host_link = HostLink.new(lfb, width, height)
     @sched = Scheduler.new
     @files = FileStore.new(RubyFS.new(AtaDisk.new))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
-    @wm = WM.new(W, H, lfb, @host_link)
+    @wm = WM.new(width, height, lfb, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
     Serial.log "RubyOS: desktop painted in #{(HW.hw_ticks - t) * 10} ms"
     Wallpapers.keep_default(@wm.wallpaper)

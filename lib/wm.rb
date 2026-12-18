@@ -81,11 +81,14 @@ class WM
     (middle + (@windows.size * 24) - 40).clamp(0, @h - TASKBAR_H - 60)
   end
 
+  def compact_viewport? = @w <= 768
+
   def open(app)
     Welcome.step_aside # the greeting makes room: the new window goes where it would without it
     cw, ch = app.initial_size
     win = Window.new(app, new_window_left(cw), new_window_top(ch), cw, ch)
     app.window = win
+    win.toggle_maximize(@w, @h) if compact_viewport?
     @windows << win
     @buttons << win
     focus(win)
@@ -198,8 +201,10 @@ class WM
       @clock_checked = now
       time = Clock.label
       if time != @clock
+        old_left = settings_button_rect.left
         @clock = time
-        damage(@w - 160, bar_top, 160, TASKBAR_H)
+        left = [old_left, settings_button_rect.left].min
+        damage(left, bar_top, @w - left, TASKBAR_H)
       end
     end
     expire_toasts(now)

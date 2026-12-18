@@ -200,6 +200,23 @@ long hw_map(long physical, long length) {
   return (long)screen;
 }
 
+static long viewport_from_env(const char *name, long fallback, long minimum, long maximum) {
+  const char *value = getenv(name);
+  if (!value) return fallback;
+  long parsed = atol(value);
+  if (parsed < minimum) parsed = minimum;
+  if (parsed > maximum) parsed = maximum;
+  return parsed;
+}
+
+long hw_viewport_width(void) {
+  return viewport_from_env("RUBYOS_VIEWPORT_WIDTH", 1280, 200, 1600);
+}
+
+long hw_viewport_height(void) {
+  return viewport_from_env("RUBYOS_VIEWPORT_HEIGHT", 720, 120, 2000);
+}
+
 /* memory a device reads by itself: here any memory will do, the page sees all of it */
 long hw_dma(long length) { return (long)calloc(1, length); }
 long hw_stdout(void) { fflush(stdout); return host_stdout_byte(); }

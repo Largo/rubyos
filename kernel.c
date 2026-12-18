@@ -182,3 +182,5 @@ void hw_poke8(long a,long v){ *(volatile u8*)a=v; }
 long hw_peek8(long a){ return *(volatile u8*)a; }
 long hw_stdout(void){ if (outr==outw) fflush(0); return outr==outw ? -1 : (u8)out[outr++%sizeof out]; }
 long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }
+long hw_viewport_width(void){ return 1280; }
+long hw_viewport_height(void){ return 720; }
