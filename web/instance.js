@@ -46,6 +46,8 @@ export function createInstance(view, options) {
   let network = null;
   let destroyed = false;
   let state = 'booting';
+  let launchTimerId = null;
+  let launchStarted = false;
 
   const disk = createDisk(view);
 
@@ -62,6 +64,15 @@ export function createInstance(view, options) {
     const text = `${line}\n`;
     if (logEl) logEl.textContent += text;
     options.onLog?.(line, view);
+    if (options.autoStart && !launchStarted && options.launchApp
+        && line.includes(`share: the link opens ${options.launchApp}`)) {
+      launchStarted = true;
+      // The game is on its Start screen; press Enter to pass it.
+      launchTimerId = setTimeout(() => {
+        launchTimerId = null;
+        if (!destroyed && screen.isDesktopUp()) screen.pressEnter();
+      }, 400);
+    }
   }
 
   const screen = createScreen({
@@ -190,6 +201,8 @@ export function createInstance(view, options) {
       destroyed = true;
       if (timerId) clearInterval(timerId);
       timerId = null;
+      if (launchTimerId) clearTimeout(launchTimerId);
+      launchTimerId = null;
       screen.destroy();
       if (sound) sound.destroy();
       if (network) network.destroy();

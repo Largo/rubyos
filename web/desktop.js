@@ -368,6 +368,16 @@ export function createScreen(options) {
   // --- share links: RubyOS reads ?app= and #code= from the page's address, and Code's
   // Share builds such an address; both are done in Ruby (apps/share_link.rb) ---
 
+  // A press and release by scancode; used by scenarios to pass a game's Start screen.
+  function pressScancode(code, extended = false) {
+    sendScancode(code, false, extended);
+    sendScancode(code, true, extended);
+  }
+
+  function pressEnter() {
+    pressScancode(0x1C);
+  }
+
   function tellAddress(address = location.href) {
     sendBytes(ADDRESS, new TextEncoder().encode(address).subarray(0, MAX_PASTE_BYTES));
     sendEvent((ADDRESS << 24) | (ADDRESS_END << 16), 0);
@@ -457,6 +467,7 @@ export function createScreen(options) {
     notice,
     connect,
     pasteText,
+    pressEnter,
     tellAddress,
     requestFullscreen,
     isDesktopUp: () => desktopUp,

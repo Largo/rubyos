@@ -13,8 +13,9 @@ const PADDING = 12;
 const SCENARIOS = {
   gamer: {
     name: 'Gamer',
-    views: ['desktop', 'mobile'],
-    apps: { desktop: 'Music', mobile: 'Lodolite Games' },
+    views: ['desktop', 'tablet', 'mobile'],
+    apps: { desktop: 'Byte-Y-Mice', tablet: 'Chess', mobile: 'Checkers' },
+    autoStart: true,
   },
   qa: {
     name: 'QA & Debug',
@@ -359,6 +360,7 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
       logEl,
       resetDisk,
       launchApp: scenarioSpec?.apps?.[view] ?? null,
+      autoStart: Boolean(scenarioSpec?.autoStart),
       onLog: (line) => { globalLog.textContent += `${line}\n`; },
       onState: (state, text) => updateFrameState(frame, stateEl, state, text),
       onFocus: (focused) => setFocused(focused),
