@@ -188,6 +188,8 @@ class Mouse
 
   # before IRQ 12 is unmasked: the answers are read here, not queued
   def setup
+    return if HW.hw_inb(0x64) == 0xFF # no PS/2 controller: a PC with USB only (lib/usb/usb.rb)
+
     wait_write
     HW.hw_outb(0x64, 0xA8) # the second port on
     wait_write
