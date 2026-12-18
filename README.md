@@ -178,7 +178,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/usb/` | USB: the xHCI controller driver, hubs, keyboards and mice in the boot protocol ([below](#usb-keyboards-and-mice)) |
 | `lib/sound_card.rb`, `lib/ac97.rb`, `lib/hd_audio.rb`, `lib/hda_link.rb`, `lib/hda_codec.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound: what players need from a card and which card is used, the AC97 and Intel HD Audio drivers, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
-| `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
+| `lib/rtl8139.rb`, `lib/e1000.rb`, `lib/rtl8169.rb`, `lib/net/` | Network card drivers; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/disk.rb`, `lib/ata.rb`, `lib/ahci.rb`, `lib/nvme.rb`, `lib/rubyfs.rb`, `lib/files.rb` | Disk drivers (IDE, SATA, NVMe) and the choice of disk, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
 | `lib/xray_data.rb`, `lib/xray_pack.rb`, `tools/xray*` | What the build knows about the compiled kernel, for the X-ray app ([docs/XRAY.md](docs/XRAY.md)) |
@@ -453,7 +453,7 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   for the page: another browser, a private window or cleared site data starts with a blank one, and
   two tabs open at once overwrite each other's disk. More in [docs/DISK.md](docs/DISK.md).
 - The network speaks plain HTTP only: there is no TLS, so no HTTPS. It is IPv4 only, opens
-  connections but accepts none, and its two cards (RTL8139, Intel e1000) were only tried in QEMU and VirtualBox. In the browser
+  connections but accepts none, and its cards (RTL8139, Intel e1000/e1000e/igb) were only tried in QEMU and VirtualBox; the Intel I21x and Realtek RTL8111 drivers are untested. In the browser
   the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
   them (CORS) answer, and `ntp` gets the time of your own computer. Wire and `tcpdump` see only the
   frames that pass while they are open (the newest 256), and in the browser those are the frames
