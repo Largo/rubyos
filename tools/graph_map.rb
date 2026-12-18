@@ -181,12 +181,14 @@ class GraphMapProjector
     @parents = {}
     @raw_edges.each do |edge|
       next unless edge.relation == 0
+
       dst = edge.dst
       @parents[dst] = edge.src if !@parents.key?(dst) || edge.src < @parents[dst]
     end
     @file_owners = {}
     @raw_nodes.each do |node|
       next unless node.kind == 0
+
       @file_owners[node.file] = node.id if !@file_owners.key?(node.file) || node.id < @file_owners[node.file]
     end
     @owners = {}
@@ -195,6 +197,7 @@ class GraphMapProjector
   def map_nodes
     nodes = @raw_nodes.filter_map do |node|
       next unless @map_ids[node.id]
+
       line = node.kind == 0 ? 0 : node.line
       MapNode.new(nil, node.id, node.label, KINDS[node.kind], node.community, 1, node.file, line, 0, 0)
     end
@@ -211,9 +214,11 @@ class GraphMapProjector
       src_orig = owner_of(edge.src)
       dst_orig = owner_of(edge.dst)
       next unless src_orig && dst_orig
+
       src = @orig_to_local[src_orig]
       dst = @orig_to_local[dst_orig]
       next if src.nil? || dst.nil? || src == dst
+
       aggregate(aggregated, [src, dst], RELATIONS[edge.relation], PROVENANCE[edge.provenance])
     end
     aggregated.values.sort_by { |edge| [edge.src, edge.dst] }
@@ -232,6 +237,7 @@ class GraphMapProjector
 
   def owner_of(orig_id)
     return @owners[orig_id] if @owners.key?(orig_id)
+
     owner = resolve_owner(orig_id)
     @owners[orig_id] = owner
     owner
@@ -239,12 +245,14 @@ class GraphMapProjector
 
   def resolve_owner(orig_id)
     return orig_id if @map_ids[orig_id]
+
     current = orig_id
     depth = 0
     while depth < MAX_OWNER_DEPTH
       parent = @parents[current]
       break unless parent
       return parent if @map_ids[parent]
+
       current = parent
       depth += 1
     end
@@ -282,6 +290,7 @@ class GraphMapLayout
 
   def apply
     return if @nodes.empty?
+
     groups = @nodes.group_by(&:community).sort_by { |community, list| [-list.size, community] }
     pack_groups(groups)
     center_and_limit
@@ -293,7 +302,8 @@ class GraphMapLayout
     x = 0
     y = 0
     row_height = 0
-    groups.each do |_community, list|
+    groups.each do |group|
+      list = group[1]
       cols = Math.sqrt(list.size).ceil
       side = cols * SPACING
       if x > 0 && x + side > ROW_WIDTH

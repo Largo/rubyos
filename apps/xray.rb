@@ -243,6 +243,7 @@ class Xray < App
     @map.layout(0, pane_top, view_w, pane_h)
     action = @map.key(event)
     return if action == :none
+
     if action == :open
       open_map_selection
     else
@@ -253,6 +254,7 @@ class Xray < App
 
   def toggle_map
     return unless map_shown? || @map_mode
+
     @map_mode = !@map_mode
     if @map_mode && map_shown?
       @map.layout(0, pane_top, view_w, pane_h)
@@ -265,6 +267,7 @@ class Xray < App
     index = @map.class_index_for(@classes, @map.selected_label)
     pick = index.nil? ? nil : @class_order.index(index)
     return if pick.nil?
+
     @map_mode = false
     @focus = CLASSES
     choose_class(pick)

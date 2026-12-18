@@ -25,10 +25,10 @@ class XrayMap
 
   def self.toggle_key?(event)
     name = event.name.to_s
-    name == 'm' || name == 'M' || event.char.to_s.downcase == 'm'
+    %w[m M].include?(name) || event.char.to_s.downcase == 'm'
   end
 
-  attr_reader :selected, :zoom, :pan_x, :pan_y
+  attr_reader :selected, :zoom, :pan_x, :pan_y, :community_count
 
   def initialize
     @rect_x = 0
@@ -55,7 +55,6 @@ class XrayMap
   def available? = !@nodes.empty?
   def node_count = @nodes.length
   def edge_count = @edges.length
-  def community_count = @community_count
   def selected_label = @selected ? @selected.label.to_s : ''
 
   # Fits the whole map into (x, y, w, h) and resets the camera.
@@ -91,11 +90,11 @@ class XrayMap
   def current_scale = [@fit_scale * @zoom / 100, 1].max
 
   def project_x(node)
-    @rect_x + (@rect_w / 2) + @pan_x + ((node.x.to_i - @center_x) * current_scale) / SCALE_UNIT
+    @rect_x + (@rect_w / 2) + @pan_x + (((node.x.to_i - @center_x) * current_scale) / SCALE_UNIT)
   end
 
   def project_y(node)
-    @rect_y + (@rect_h / 2) + @pan_y + ((node.y.to_i - @center_y) * current_scale) / SCALE_UNIT
+    @rect_y + (@rect_h / 2) + @pan_y + (((node.y.to_i - @center_y) * current_scale) / SCALE_UNIT)
   end
 
   def project(node) = [project_x(node), project_y(node)]

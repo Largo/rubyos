@@ -114,6 +114,7 @@ module GraphMapData
     while index < length
       byte = HW.hw_peek8(address + index)
       return nil if byte.nil? || byte < 0 || byte > 255
+
       out << byte
       index += 1
     end
@@ -123,14 +124,18 @@ module GraphMapData
   def self.parse_data
     address = GraphMapData.hw_graph_map
     return if address.nil? || address <= 0
+
     header = bytes(0, HEADER_BYTES)
     return if header.nil? || header[0, 4] != MAGIC
+
     offset = number(header, 4)
     length = number(header, 8)
     return if offset < HEADER_BYTES || offset > MAX_OFFSET
     return if length < 1 || length > MAX_BODY
+
     packed = bytes(offset, length)
     return if packed.nil?
+
     unpacked = XrayPack.unpack(packed)
     text = string(unpacked, 0, unpacked.size)
     parse_rows(text.split("\n"))
@@ -138,13 +143,16 @@ module GraphMapData
 
   def self.parse_rows(rows)
     return if rows.empty?
+
     header = rows[0].split("\t")
     return unless header[0] == 'XMAP' && header.size == 4
+
     node_count = header[1].to_i
     edge_count = header[2].to_i
     community_count = header[3].to_i
     return if node_count < 0 || edge_count < 0 || community_count < 0
     return if node_count > MAX_NODES || edge_count > MAX_EDGES
+
     nodes = []
     edges = []
     index = 1
@@ -152,9 +160,11 @@ module GraphMapData
       fields = rows[index].split("\t")
       if fields[0] == 'N'
         return unless fields.size == 10
+
         nodes << GraphMapNode.new(fields)
       elsif fields[0] == 'E'
         return unless fields.size == 6
+
         edges << GraphMapEdge.new(fields)
       else
         return
@@ -162,6 +172,7 @@ module GraphMapData
       index += 1
     end
     return unless nodes.size == node_count && edges.size == edge_count
+
     @nodes = nodes
     @edges = edges
     @community_count = community_count

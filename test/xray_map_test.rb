@@ -118,7 +118,7 @@ class FakeCanvas
   private
 
   def record(kind, *args)
-    @calls << [kind] + args
+    @calls << [kind, *args]
   end
 end
 
@@ -170,8 +170,8 @@ class XrayMapTest < Minitest::Test
   def test_fit_and_projection
     x0, y0 = @map.project(@nodes[0])
     x1, y1 = @map.project(@nodes[1])
-    x2, y2 = @map.project(@nodes[2])
-    x3, y3 = @map.project(@nodes[3])
+    _x2, y2 = @map.project(@nodes[2])
+    _x3, y3 = @map.project(@nodes[3])
     assert_operator x0, :>=, 10
     assert_operator x1, :<=, 210
     assert_operator y2, :>=, 20
@@ -215,7 +215,7 @@ class XrayMapTest < Minitest::Test
     assert_same @nodes[0], @map.selected
   end
 
-  def test_pan_zoom_reset_wheel_and_drag
+  def test_pan_keys_and_wasd
     start_x, = @map.project(@nodes[0])
     assert_equal :changed, @map.key(key('right'))
     assert_equal XrayMap::PAN_STEP, @map.pan_x
@@ -233,6 +233,9 @@ class XrayMapTest < Minitest::Test
     assert_equal XrayMap::PAN_STEP, @map.pan_y
     @map.key(key('w'))
     assert_equal 0, @map.pan_y
+  end
+
+  def test_zoom_keys_wheel_and_reset
     assert_equal :changed, @map.key(key('+', '+'))
     assert_equal 100 + XrayMap::ZOOM_STEP, @map.zoom
     @map.key(key('-', '-'))
@@ -249,6 +252,9 @@ class XrayMapTest < Minitest::Test
     assert_equal XrayMap::ZOOM_MIN, @map.zoom
     assert_equal :changed, @map.key(key('home'))
     assert_equal [100, 0, 0], [@map.zoom, @map.pan_x, @map.pan_y]
+  end
+
+  def test_drag_and_release
     @map.mouse(mouse('down', 5, 5))
     assert_equal :changed, @map.mouse(mouse('drag', 25, 30))
     assert_equal [20, 25], [@map.pan_x, @map.pan_y]
@@ -284,11 +290,11 @@ class XrayMapTest < Minitest::Test
     assert_equal 2, kinds.count(:line)
     assert_operator kinds.count(:rrect_line), :>=, 2
     texts = canvas.calls.select { |call| call[0] == :text }.map { |call| call[3] }
-    assert texts.any? { |text| text.include?('Raster') }
-    assert texts.any? { |text| text.include?('4 nodes') }
-    assert texts.any? { |text| text.include?('3 edges') }
-    assert texts.any? { |text| text.include?('lib/raster.rb:5') }
-    assert texts.any? { |text| text.include?('degree 12') }
+    assert(texts.any? { |text| text.include?('Raster') })
+    assert(texts.any? { |text| text.include?('4 nodes') })
+    assert(texts.any? { |text| text.include?('3 edges') })
+    assert(texts.any? { |text| text.include?('lib/raster.rb:5') })
+    assert(texts.any? { |text| text.include?('degree 12') })
   end
 
   def test_draw_narrow_does_not_raise
