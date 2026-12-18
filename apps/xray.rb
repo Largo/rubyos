@@ -2,6 +2,8 @@
 # kernel's classes, the methods of one, and for a method the signature
 # Spinel inferred, its Ruby and the C Spinel emitted (apps/xray_listing.rb).
 # The data comes from the build (lib/xray_data.rb, tools/xray.rb).
+require_relative 'xray_map'
+
 class Xray < App
   CLASSES = 0
   MEMBERS = 1
@@ -13,8 +15,10 @@ class Xray < App
   NARROW_W = 520 # below this width only the pane with the keyboard shows
   SORT_W = 112
   WHEEL_ROWS = 3
+  MAP_BTN_W = 62
   FIRST_CLASS = 'Raster'.freeze
   HINT = 'Tab or ← →: pane   ↑ ↓ PgUp PgDn Home End: move   S: sort by size or name'.freeze
+  MAP_HINT = 'M: list   arrows: pan   +/-: zoom   Home: fit   click: select   Enter: open'.freeze
 
   # @rbs (Integer) -> String
   def self.bytes_text(bytes)
@@ -48,6 +52,8 @@ class Xray < App
     @listing_scroll = 0
     @focus = CLASSES
     @by_size = false
+    @map = XrayMap.new
+    @map_mode = false
     start
   end
 
@@ -103,8 +109,16 @@ class Xray < App
     LISTING
   end
 
-  def sort_rect = [view_w - SORT_W - 10, 8, SORT_W, SUMMARY_H - 16]
-  def sort_shown? = view_w >= 2 * SORT_W
+  def map_shown? = GraphMapData.present?
+  def map_mode? = @map_mode
+  def map_button_rect = [view_w - MAP_BTN_W - 10, 8, MAP_BTN_W, SUMMARY_H - 16]
+
+  def sort_rect
+    right = map_shown? ? view_w - MAP_BTN_W - 18 : view_w - 10
+    [right - SORT_W, 8, SORT_W, SUMMARY_H - 16]
+  end
+
+  def sort_shown? = view_w >= (2 * SORT_W) + (map_shown? ? MAP_BTN_W + 8 : 0)
 
   # ---- choosing ----
 
@@ -203,6 +217,10 @@ class Xray < App
   # ---- keys and mouse ----
 
   def key(event)
+    if XrayMap.toggle_key?(event) || map_mode?
+      handle_map_key(event)
+      return
+    end
     return if @classes.empty?
 
     case event.name
@@ -217,6 +235,39 @@ class Xray < App
     when 'end' then move(1_000_000)
     when 's' then toggle_sort
     end
+  end
+
+  def handle_map_key(event)
+    return toggle_map if XrayMap.toggle_key?(event)
+
+    @map.layout(0, pane_top, view_w, pane_h)
+    action = @map.key(event)
+    return if action == :none
+    if action == :open
+      open_map_selection
+    else
+      @map_mode = false if action == :list
+      invalidate
+    end
+  end
+
+  def toggle_map
+    return unless map_shown? || @map_mode
+    @map_mode = !@map_mode
+    if @map_mode && map_shown?
+      @map.layout(0, pane_top, view_w, pane_h)
+      @map.select_by_label(chosen_class.name) unless @classes.empty?
+    end
+    invalidate
+  end
+
+  def open_map_selection
+    index = @map.class_index_for(@classes, @map.selected_label)
+    pick = index.nil? ? nil : @class_order.index(index)
+    return if pick.nil?
+    @map_mode = false
+    @focus = CLASSES
+    choose_class(pick)
   end
 
   # @rbs (Integer) -> void
@@ -238,6 +289,10 @@ class Xray < App
   end
 
   def mouse(event)
+    if map_mode?
+      map_mouse(event)
+      return
+    end
     return if @classes.empty?
 
     case event.kind
@@ -246,8 +301,19 @@ class Xray < App
     end
   end
 
+  def map_mouse(event)
+    if event.kind == 'down' && UI.inside?(map_button_rect, event.x.to_i, event.y.to_i)
+      @map_mode = false
+      invalidate
+      return
+    end
+    @map.layout(0, pane_top, view_w, pane_h)
+    invalidate unless @map.mouse(event) == :none
+  end
+
   # @rbs (Integer, Integer) -> void
   def press(x, y)
+    return toggle_map if map_shown? && UI.inside?(map_button_rect, x, y)
     return toggle_sort if sort_shown? && UI.inside?(sort_rect, x, y)
     return if y < pane_top || y >= pane_top + pane_h
 
@@ -274,6 +340,10 @@ class Xray < App
 
   def draw(canvas)
     canvas.clear(Theme::WINDOW)
+    if map_mode?
+      draw_map_mode(canvas)
+      return
+    end
     if @classes.empty?
       canvas.text_center(0, 0, view_w, view_h, 'This kernel was built without the X-ray data.', Theme::DIM, Gfx::UI)
       return
@@ -286,16 +356,33 @@ class Xray < App
     UI.text_fit(canvas, 12, view_h - STATUS_H + 6, HINT, view_w - 24, Theme::DIM, Gfx::SMALL)
   end
 
+  def draw_map_mode(canvas)
+    draw_summary(canvas)
+    if map_shown?
+      @map.layout(0, pane_top, view_w, pane_h)
+      @map.draw(canvas)
+    else
+      canvas.text_center(0, pane_top, view_w, pane_h, XrayMap::UNAVAILABLE, Theme::DIM, Gfx::UI)
+    end
+    canvas.fill(0, view_h - STATUS_H, view_w, STATUS_H, Theme::PANEL)
+    UI.text_fit(canvas, 12, view_h - STATUS_H + 6, MAP_HINT, [view_w - 24, 1].max, Theme::DIM, Gfx::SMALL)
+  end
+
   def draw_summary(canvas)
     canvas.fill(0, 0, view_w, SUMMARY_H, Theme::PANEL)
     canvas.fill(0, SUMMARY_H - 1, view_w, 1, Theme::BORDER)
     room = view_w - 24
-    if sort_shown?
+    if map_shown?
+      x, y, w, h = map_button_rect
+      canvas.button(x, y, w, h, map_mode? ? 'List' : 'Map')
+      room = x - 24
+    end
+    if !map_mode? && sort_shown?
       x, y, w, h = sort_rect
       canvas.button(x, y, w, h, @by_size ? 'Sort: size' : 'Sort: name')
       room = x - 24
     end
-    UI.text_fit(canvas, 12, 13, summary, room, Theme::TEXT, Gfx::UI)
+    UI.text_fit(canvas, 12, 13, summary, [room, 1].max, Theme::TEXT, Gfx::UI)
   end
 
   def summary
