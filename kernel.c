@@ -20,8 +20,8 @@ static void hex(u64 v){ for(int i=60;i>=0;i-=4) serial("0123456789abcdef"[(v>>i)
 static void halt(void){ for(;;) __asm__ volatile("cli;hlt"); }
 
 /* ---- physical frames + demand-paged anonymous memory ---- */
-/* the usable RAM below 1 GB (what boot.S maps), in up to 16 ranges; frames come from them in order */
-static struct { u64 start, end; } ram[16]; static int rams, ram_at; static u64 ram_total;
+/* the usable RAM below 1 GB (what boot.S maps), in up to 64 ranges; frames come from them in order */
+static struct { u64 start, end; } ram[64]; static int rams, ram_at; static u64 ram_total;
 static u64 next_frame, free_list, used_frames, faults, vnext = VBASE;
 static u64 frame(void){
   u64 f = free_list;
@@ -160,7 +160,7 @@ static void add_ram(u64 start, u64 end){
   if (start<(u64)_end) start=(u64)_end;
   if (end>1UL<<30) end=1UL<<30;
   start=(start+PAGE-1)&~(PAGE-1); end&=~(PAGE-1);
-  if (start>=end || rams==16) return;
+  if (start>=end || rams==64) return;
   if (fb_end>start && fb_start<end) { add_ram(start,fb_start); add_ram(fb_end,end); return; }
   int i=rams++; while (i>0 && ram[i-1].start>start) { ram[i]=ram[i-1]; i--; }   /* kept in order */
   ram[i].start=start; ram[i].end=end; ram_total+=end-start;
@@ -185,6 +185,7 @@ static void read_boot_info(u32 *mbi){
 
 void kmain(u32 *mbi){
   out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
+  say("kernel: boot info at "); hex((u64)mbi); say("\n");
   read_boot_info(mbi); next_frame=ram[0].start;
   wrmsr(0x277,0x0007040600070106UL);  /* PAT entry 1 (PWT alone) becomes write-combining, for the screen */
   u64 t=(u64)&tss; tss.ist[0]=(u64)(ist1+sizeof ist1); tss.ist[1]=(u64)(ist2+sizeof ist2); tss.iomap=sizeof tss;
