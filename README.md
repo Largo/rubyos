@@ -178,6 +178,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/usb/` | USB: the xHCI controller driver, hubs, keyboards and mice in the boot protocol ([below](#usb-keyboards-and-mice)) |
 | `lib/sound_card.rb`, `lib/ac97.rb`, `lib/hd_audio.rb`, `lib/hda_link.rb`, `lib/hda_codec.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound: what players need from a card and which card is used, the AC97 and Intel HD Audio drivers, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/timer.rb`, `lib/acpi.rb`, `lib/rtc.rb` | The timer: the processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock (found through the ACPI tables), with the old PIT as the fallback; `timer=pit`, `timer=pmtimer`, `timer=hpet` or `timer=rtc` on the kernel's command line picks one. The CMOS clock in BCD or binary, 12 or 24 hours |
 | `lib/rtl8139.rb`, `lib/e1000.rb`, `lib/rtl8169.rb`, `lib/net/` | Network card drivers; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/disk.rb`, `lib/ata.rb`, `lib/ahci.rb`, `lib/nvme.rb`, `lib/rubyfs.rb`, `lib/files.rb` | Disk drivers (IDE, SATA, NVMe) and the choice of disk, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |

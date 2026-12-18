@@ -3,6 +3,9 @@
 # an interpreter in the same image and on the same heap.
 require_relative 'fluxpinel'
 require_relative 'lib/hw'
+require_relative 'lib/rtc'
+require_relative 'lib/acpi'
+require_relative 'lib/timer'
 require_relative 'lib/gfx'
 require_relative 'lib/screen'
 require_relative 'lib/input'
@@ -116,14 +119,7 @@ module RubyOS
 
   # Fluxpinel starts first and then calls this: the kernel's entry
   def self.main(_args)
-    # the interrupt controllers: vectors 32+, timer, keyboard, cascade; the mouse later
-    [[0x20, 0x11], [0xA0, 0x11], [0x21, 32], [0xA1, 40], [0x21, 4], [0xA1, 2],
-     [0x21, 1], [0xA1, 1], [0x21, 0xF8], [0xA1, 0xFF]].each { |port, v| HW.hw_outb(port, v) }
-    divisor = 1_193_182 / 100 # 100 Hz
-    HW.hw_outb(0x43, 0x36)
-    HW.hw_outb(0x40, divisor & 0xFF)
-    HW.hw_outb(0x40, divisor >> 8)
-    HW.hw_sti
+    SystemTimer.start # the interrupt controllers and 100 ticks a second (lib/timer.rb)
     Serial.log 'RubyOS: kernel up'
 
     Screen.open(W, H)

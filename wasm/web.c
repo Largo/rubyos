@@ -216,3 +216,8 @@ long hw_stat(long what) {
   if (what == 3) return 1;            /* the heap is one piece */
   return 0;
 }
+
+/* no local APIC and no boot loader here: lib/timer.rb keeps the PIT's ticks, which hw_ticks gives */
+long hw_rdmsr(long msr) { (void)msr; return 0; }
+void hw_wrmsr(long msr, long value) { (void)msr; (void)value; }
+long hw_multiboot(void) { return 0; }
