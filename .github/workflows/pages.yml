@@ -43,7 +43,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools grub-pc-bin grub-common xorriso
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools
       - name: Cache Spinel and Fluxpinel
         uses: actions/cache@v4
         with:
