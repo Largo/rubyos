@@ -20,6 +20,7 @@ module SystemTimer
   MIN_COUNT = 100 # counts of the local APIC per tick; fewer would be no timer to trust
   MAX_COUNT = 0xFFFFFFFF
   CALIBRATION_DIVISOR = 10 # the reference clocks are watched for a tenth of a second
+  PAIR_TRIES = 8
   MULTIBOOT_HAS_COMMAND_LINE = 0x04
 
   @source = 'PIT'
@@ -104,16 +105,40 @@ module SystemTimer
     ReferenceCounter.new(1_000_000_000_000_000 / period, 0, base + 0xF0, 0xFFFFFFFF)
   end
 
-  # the local APIC's counts while the counter counts a tenth of a second
+  # The local APIC's counts while the counter counts a tenth of a second.
+  # Each end is a pair of readings, one of each (paired_reading).
   def self.by_counter(counter)
-    wanted = counter.hz / CALIBRATION_DIVISOR
     LocalApic.start_counting
-    start = counter.read
-    return 0 unless counter.reached?(start, wanted)
+    counter_start, apic_start = paired_reading(counter)
+    return 0 unless counter.reached?(counter_start, counter.hz / CALIBRATION_DIVISOR)
 
-    counted = LocalApic.counted
-    elapsed = counter.since(start)
-    counted * counter.hz / (elapsed * HZ)
+    counter_end, apic_end = paired_reading(counter)
+    elapsed = counter.since_value(counter_start, counter_end)
+    return 0 if elapsed == 0
+
+    (apic_start - apic_end) * counter.hz / (elapsed * HZ)
+  end
+
+  # The counter's value and the local APIC's count at the same moment, as
+  # near as can be: the APIC is read between two reads of the counter, which
+  # are tried a few times, and the closest two win. An interrupt the firmware
+  # keeps to itself (SMI), or an emulator's pause, between them would
+  # otherwise go into the measurement.
+  def self.paired_reading(counter)
+    best_gap = MAX_COUNT + 1 # more than any gap
+    best_value = 0
+    best_count = 0
+    PAIR_TRIES.times do
+      before = counter.read
+      count = LocalApic.read(LocalApic::CURRENT_COUNT)
+      gap = counter.since(before)
+      next if gap >= best_gap
+
+      best_gap = gap
+      best_value = counter.advanced(before, gap / 2)
+      best_count = count
+    end
+    [best_value, best_count]
   end
 
   # the local APIC's counts in one second of the CMOS clock, from one change of its seconds to the next
@@ -182,7 +207,7 @@ class ReferenceCounter
   def read = @port == 0 ? HW.hw_peek32(@address) & @mask : HW.hw_inl(@port) & @mask
 
   # counts since start, across the counter's overflow
-  def since(start) = (read - start) & @mask
+  def since(start) = since_value(start, read)
 
   def counting?
     return false if @port == 0 && @address == 0
@@ -192,6 +217,12 @@ class ReferenceCounter
     reads += 1 while reads < START_READS && read == first
     reads < START_READS
   end
+
+  # counts from start to value, across the counter's overflow
+  def since_value(start, value) = (value - start) & @mask
+
+  # the counter's value this many counts after start
+  def advanced(start, counts) = (start + counts) & @mask
 
   # waits until the counter has counted this far from start; false if it doesn't in MAX_READS reads
   def reached?(start, counts)
