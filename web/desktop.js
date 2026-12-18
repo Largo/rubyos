@@ -36,7 +36,10 @@ export function configureViewport(width, height) {
   image = context.createImageData(width, height);
   imagePixels = new Uint32Array(image.data.buffer);
   const stage = document.getElementById('stage');
-  if (stage) stage.style.aspectRatio = `${width} / ${height}`;
+  if (stage) {
+    stage.style.width = `${width}px`;
+    stage.style.aspectRatio = `${width} / ${height}`;
+  }
 }
 
 configureViewport(WIDTH, HEIGHT);
