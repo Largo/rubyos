@@ -267,14 +267,14 @@ class Xray < App
   # Map zoomed to that class's community. Used by share/scenario addresses.
   def focus_class_map(label)
     text = label.to_s
-    return false if text.empty? || @classes.empty?
+    return nil if text.empty? || @classes.empty?
 
     index = nil
     @classes.each_with_index { |klass, at| index = at if klass.name.to_s == text }
-    return false if index.nil?
+    return nil if index.nil?
 
     pick = @class_order.index(index)
-    return false if pick.nil?
+    return nil if pick.nil?
 
     @focus = CLASSES
     choose_class(pick)
@@ -285,7 +285,7 @@ class Xray < App
       @map.focus_neighborhood
     end
     invalidate
-    true
+    text
   end
 
   def open_map_selection
