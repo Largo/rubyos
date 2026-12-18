@@ -174,6 +174,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/wallpaper.rb`, `lib/frost.rb` | The wallpaper and the frosted glass |
 | `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
+| `lib/usb/` | USB: the xHCI controller driver, hubs, keyboards and mice in the boot protocol ([below](#usb-keyboards-and-mice)) |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
@@ -298,6 +299,23 @@ docker run --rm -e BOOT_WAIT=40 -v "$PWD:/os" rubyos-qemu sh /os/drive.sh shot "
 
 `patches/` has a small fix for Fluxpinel's single-threaded build (`THREADS=0`). It is merged upstream
 ([matz/spinel#14615](https://github.com/matz/spinel/pull/14615)), after the commit that `setup.sh` uses.
+
+### USB keyboards and mice
+
+PCs without PS/2 ports have their keyboard and mouse on USB. `lib/usb/` drives the xHCI controller
+every PC since about 2012 has (all of them, on any PCI bus): it takes the controller from the
+firmware, resets it, sets up the devices on its ports and behind USB 2 and USB 1.1 hubs, and asks
+keyboards and mice for their boot-protocol reports, polled with the rest of the input. Key presses
+become the scancodes a PS/2 keyboard sends (with key repeat, which USB keyboards leave to the
+computer), movements go to the same `Mouse`. Devices may be plugged in and out while RubyOS runs.
+Without an xHCI controller nothing changes; the older EHCI and OHCI controllers of PCs from before
+2012 are not driven, so there only a PS/2 keyboard, or the firmware's USB legacy emulation, works.
+The serial log says what was found (`usb: port 5: keyboard`) and when each device first reported.
+
+Tried in QEMU (`-machine q35,i8042=off -device qemu-xhci -device usb-kbd -device usb-mouse`, also
+with `nec-usb-xhci`, behind `-device usb-hub`, and with devices added and removed at run time) and
+in VirtualBox 7.2 (`--usbxhci on --keyboard usb --mouse usb`: typing; the mouse was found, moving it
+was not tried). Not yet on a real PC. `ruby test/usb_test.rb` tests the scancodes and the rings on the host.
 
 ## In the browser
 
