@@ -72,6 +72,6 @@ for n in 1 2; do
   grep -a -i 'kernel:\|screen\|timer\|input\|usb\|disk\|files\|net\|audio\|sound\|PANIC\|fault' "$out-$n.log"
 done
 echo "=== VBox.log of boot 1: faults, and the sound card's streams"
-grep -iE 'guru|triple fault' "$out-1-vbox.log" "$folder/Logs/VBox.log"
-grep -iE 'hda|ac97' "$out-1-vbox.log" | grep -iE 'stream' | grep -viE 'config|reg-|/Devices/' | tail -12
+grep -iE 'guru meditation|triple fault' "$out-1-vbox.log" "$folder/Logs/VBox.log"
+grep -E '/Devices/(hda|ichac97)/Stream[0-9]+/(Cfg/Hz|fRunning|offRead)' "$out-1-vbox.log" # offRead: bytes played
 VBoxManage unregistervm "$vm" --delete >/dev/null 2>&1

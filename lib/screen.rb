@@ -61,13 +61,15 @@ module Screen
   # ports may mean something else on a real PC. Its id register reads 0xB0C0
   # to 0xB0C5.
   def self.bochs?
-    card = PCI.find_class(PCI::DISPLAY)
-    return false if card < 0
-    return false unless BOCHS_VENDORS.include?(PCI.read(card, 0) & 0xFFFF)
+    return false unless virtual_card?(PCI.find_class(PCI::DISPLAY))
 
     HW.hw_outw(BOCHS_INDEX, 0)
     (HW.hw_inw(BOCHS_DATA) & 0xFFF0) == 0xB0C0
   end
+
+  # a graphics card of QEMU's, VirtualBox's or the browser port's, whose first
+  # memory region is its video memory
+  def self.virtual_card?(card) = card >= 0 && BOCHS_VENDORS.include?(PCI.read(card, 0) & 0xFFFF)
 
   # a framebuffer RubyOS can draw on: 32 bits a pixel, blue or red in the lowest byte
   def self.firmware_framebuffer?
@@ -91,11 +93,15 @@ module Screen
   def self.swapped_order? = info(RED_POSITION) == 0 && info(BLUE_POSITION) == 16
 
   # Today's way on a virtual machine, and the last resort: without a firmware
-  # framebuffer (QEMU's -kernel, the browser) the display card's memory.
+  # framebuffer (QEMU's -kernel, the browser) the display card's memory. Only
+  # a virtual machine's card: the memory regions of any other (virtio-gpu, a
+  # PC's graphics card without a firmware framebuffer) may be smaller than
+  # the screen or hold registers, and writing a screen there broke the disk
+  # controller behind them in QEMU.
   def self.use_bochs(width, height, bochs)
     bytes = (width * height * 4) + HostLink::SIZE
     card = PCI.find_class(PCI::DISPLAY)
-    return draw_unseen(width, height, bytes) if card < 0
+    return draw_unseen(width, height, bytes) unless virtual_card?(card)
 
     base = HW.hw_map_screen(PCI.memory_bar(card), bytes) # the browser port's card has no address: any will do
     Display.mode(width, height)
@@ -104,7 +110,7 @@ module Screen
     @width = width
     @height = height
     @mailbox = base + (width * height * 4)
-    @kind = bochs ? "Bochs display interface, #{width}x#{height}" : 'the memory of a display card RubyOS does not know'
+    @kind = bochs ? "Bochs display interface, #{width}x#{height}" : 'a virtual display card without the Bochs interface'
   end
 
   # No screen at all: the desktop is drawn into memory that nobody shows,

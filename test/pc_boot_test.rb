@@ -139,6 +139,15 @@ class FirmwareScreenTest < Minitest::Test
     assert_equal 1280 * 4, Display.pitch
   end
 
+  def test_an_unknown_card_without_a_framebuffer_is_not_drawn_on
+    HW.pci[[16, 0]] = 0x10501AF4 # virtio-gpu: no Bochs interface, its regions hold registers
+    HW.pci[[16, 8]] = 0x03000000
+    HW.pci[[16, 0x10]] = 0xFE000008
+    Screen.open(1280, 720)
+    assert_equal HW.hw_dma(0), Screen.origin
+    assert_match(/drawing into memory/, Screen.kind)
+  end
+
   def test_no_screen_at_all_draws_into_memory
     Screen.open(1280, 720)
     assert_equal HW.hw_dma(0), Screen.origin
