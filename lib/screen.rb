@@ -49,10 +49,11 @@ module Screen
   # firmware screen; Screen.width and Screen.height say how many).
   def self.open(width, height)
     Serial.log "screen: the firmware's #{firmware_description}"
-    if !bochs? && firmware_framebuffer?
+    bochs = bochs?
+    if !bochs && firmware_framebuffer?
       use_firmware_framebuffer(width, height)
     else
-      use_bochs(width, height)
+      use_bochs(width, height, bochs)
     end
   end
 
@@ -85,12 +86,13 @@ module Screen
            info(WIDTH), info(HEIGHT), info(BITS), info(PITCH), info(ADDRESS),
            info(RED_POSITION), info(GREEN_POSITION), info(BLUE_POSITION))
   end
+
   def self.standard_order? = info(RED_POSITION) == 16 && info(BLUE_POSITION) == 0
   def self.swapped_order? = info(RED_POSITION) == 0 && info(BLUE_POSITION) == 16
 
   # Today's way on a virtual machine, and the last resort: without a firmware
   # framebuffer (QEMU's -kernel, the browser) the display card's memory.
-  def self.use_bochs(width, height)
+  def self.use_bochs(width, height, bochs)
     bytes = (width * height * 4) + HostLink::SIZE
     card = PCI.find_class(PCI::DISPLAY)
     return draw_unseen(width, height, bytes) if card < 0
@@ -102,7 +104,7 @@ module Screen
     @width = width
     @height = height
     @mailbox = base + (width * height * 4)
-    @kind = "Bochs display interface, #{width}x#{height}"
+    @kind = bochs ? "Bochs display interface, #{width}x#{height}" : 'the memory of a display card RubyOS does not know'
   end
 
   # No screen at all: the desktop is drawn into memory that nobody shows,

@@ -172,7 +172,7 @@ static void read_boot_info(u32 *mbi){
   u32 *m=reach((u64)mbi,116); u8 *b=(u8*)m;
   if ((m[0]&(1<<12)) && b[109]==1) {                    /* a framebuffer with RGB pixels */
     boot_fb[0]=*(u64*)(b+88); boot_fb[1]=m[24]; boot_fb[2]=m[25]; boot_fb[3]=m[26]; boot_fb[4]=b[108];
-    for (int i=0;i<6;i++) boot_fb[5+i]=b[110+i];
+    for (int i=0;i<6;i++) boot_fb[5+i]=b[112+i];        /* GRUB aligns them to 4, unlike the spec's 110 */
     fb_start=boot_fb[0]&~(PAGE-1); fb_end=(boot_fb[0]+boot_fb[1]*boot_fb[3]+PAGE-1)&~(PAGE-1);
   }
   if (m[0]&(1<<6)) {                                    /* the memory map: type 1 is RAM */
