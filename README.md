@@ -351,7 +351,7 @@ desktop shrinks to that.
 
 | Part | Drivers | Not there |
 |------|---------|-----------|
-| Screen | The framebuffer the firmware (UEFI GOP or VESA BIOS) set up, 32 bits a pixel | No graphics card driver: the resolution is the firmware's |
+| Screen | The framebuffer the firmware (UEFI GOP or VESA BIOS) set up, 32 bits a pixel | No graphics card driver: the resolution is the firmware's, and without a framebuffer the screen stays dark |
 | Keyboard, mouse | PS/2; USB keyboards and mice on an xHCI controller, also behind USB 2 and USB 1.1 hubs | EHCI/OHCI-only PCs (before about 2012), touchpads on I2C, keyboards outside the boot protocol; US layout only |
 | Disk | IDE, SATA (AHCI) and NVMe | Intel RST/RAID or VMD mode hides the disks: set the firmware to AHCI |
 | Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); wired, plain HTTP | Wi-Fi, Intel I225/I226, Realtek RTL8125 |
@@ -367,9 +367,15 @@ screen (most PCs have no serial port for the log). If it gets as far as the desk
 `ifconfig` and System Monitor's device list say what was found. If it stops before, a photo of
 whatever is on the screen helps.
 
-`tools/pc-check-qemu.sh` runs the integration test on a PC-like machine in QEMU: UEFI on q35, no
-PS/2, USB keyboard and mouse behind a hub, the firmware's framebuffer, a SATA or NVMe disk, HD Audio
-and an Intel 82574L; `tools/qemu-pc.sh` tries the boot on more kinds of machine.
+What was tried, in emulators only: `tools/pc-check-qemu.sh` boots the image by UEFI on QEMU's q35
+machine with no PS/2 controller, a USB keyboard and mouse behind a USB hub, the firmware's
+framebuffer (ramfb at 800 × 600, QXL at 1280 × 720), a SATA or an NVMe disk, Intel HD Audio and an
+Intel 82574L, and checks typing, clicking and dragging a window, files across a reboot, DHCP and
+`curl`, Music in a recording, and the timer against the clock. `tools/pc-check-vbox.sh` does most of
+that in VirtualBox by BIOS and by UEFI (with HD Audio, USB input, SATA or NVMe), and
+`tools/qemu-pc.sh` tries the boot on more kinds of machine. With virtio-gpu under UEFI there is no
+framebuffer at all (its firmware driver has none), and the screen stays dark while the rest runs;
+a real graphics card's firmware normally gives one.
 
 ## In the browser
 
