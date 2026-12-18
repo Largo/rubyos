@@ -1,13 +1,14 @@
 # Intel's gigabit network cards. They all descend from the 82540EM, "e1000"
 # (VirtualBox's "Intel PRO/1000 MT Desktop" and QEMU's -device e1000), and
-# still take its oldest ("legacy") descriptors, so one driver serves them:
+# still send with its oldest ("legacy") descriptors, so one driver serves them:
 #
 #   CLASSIC  82540EM, 82545EM, 82544GC: QEMU's e1000 cards, VirtualBox's
 #   EXPRESS  82574L: QEMU's -device e1000e (Linux: e1000e)
 #   CHIPSET  I217, I218, I219: the card built into Intel's chipsets, in most
 #            Intel desktops and laptops since 2013 (Linux: e1000e, "PCH")
 #   QUEUES   82576, I210, I211: QEMU's -device igb (Linux: igb); several
-#            rings, so the rings' registers are elsewhere and must be enabled
+#            rings, so the rings' registers are elsewhere and must be
+#            enabled, and receiving takes the newer descriptors
 #
 # CHIPSET, I210 and I211 are not emulated anywhere and untested (see
 # docs/NETWORK.md). Polled: no interrupt.
@@ -71,7 +72,7 @@ class E1000 < NetworkCard
   PHY_READY = 1 << 28
   # the PHY's control register: negotiate speed with the other end, now
   NEGOTIATE = 0x1000 | 0x0200 | 0x0100 | 0x0040
-  BUFFER_2K = 2 # in RING_BUFFER_SIZE, in KB; the descriptors stay legacy
+  BUFFER_2K = 2 # in RING_BUFFER_SIZE, in KB
   NOT_ANSWERING = 0xFFFFFFFF # what a card that is gone or asleep reads
   # receiver on, broadcasts too, 2048-byte buffers, checksum stripped
   RECEIVE_SETTINGS = (1 << 1) | (1 << 15) | (1 << 26)
@@ -83,11 +84,19 @@ class E1000 < NetworkCard
   BUFFER_BYTES = 2048
   RECEIVE_DESCRIPTORS = 32
   TRANSMIT_DESCRIPTORS = 8
-  # in a descriptor: the buffer's address (8 bytes), then
+  # in a legacy descriptor: the buffer's address (8 bytes), then
   LENGTH_AT = 8
   COMMAND_AT = 11 # of a transmit descriptor
   STATUS_AT = 12
   ERRORS_AT = 13 # of a receive descriptor
+  # QEMU's igb takes only "advanced" receive descriptors: the buffer's
+  # address, then a second address the card answers over. The answer has the
+  # status and errors in the third word and the length in the fourth, so the
+  # driver writes both addresses again before the card may use it again.
+  ADVANCED_STATUS_AT = 8
+  ADVANCED_LENGTH_AT = 12
+  ADVANCED_ERROR = 1 << 31 # in the third word: the frame arrived damaged
+  ADVANCED = 1 << 25 # in RING_BUFFER_SIZE
   DONE = 0x01
   WHOLE_FRAME = 0x02
   SEND_WHOLE_FRAME = 0x01 | 0x02 | 0x08 # end of packet, add the checksum, report when done
@@ -115,11 +124,10 @@ class E1000 < NetworkCard
     return [] unless present?
 
     descriptor = @receive_ring + (@receive_at * DESCRIPTOR_BYTES)
-    status = HW.hw_peek8(descriptor + STATUS_AT)
-    return [] if status & DONE == 0
+    return [] if HW.hw_peek8(descriptor + (@family == QUEUES ? ADVANCED_STATUS_AT : STATUS_AT)) & DONE == 0
 
-    frame = received_frame(descriptor, status)
-    HW.hw_poke8(descriptor + STATUS_AT, 0)
+    frame = @family == QUEUES ? advanced_frame(descriptor) : received_frame(descriptor)
+    give_back(descriptor)
     write(@receive_register + RING_TAIL, @receive_at) # the card may fill this one again
     @receive_at = (@receive_at + 1) % RECEIVE_DESCRIPTORS
     frame
@@ -152,10 +160,28 @@ class E1000 < NetworkCard
   end
 
   # a frame in several buffers, or one with an error, is dropped
-  def received_frame(descriptor, status)
+  def received_frame(descriptor)
+    status = HW.hw_peek8(descriptor + STATUS_AT)
     return [] if status & WHOLE_FRAME == 0 || HW.hw_peek8(descriptor + ERRORS_AT) != 0
 
     frame_at(@receive_buffers + (@receive_at * BUFFER_BYTES), HW.hw_peek16(descriptor + LENGTH_AT))
+  end
+
+  def advanced_frame(descriptor)
+    status = HW.hw_peek32(descriptor + ADVANCED_STATUS_AT)
+    return [] if status & WHOLE_FRAME == 0 || status & ADVANCED_ERROR != 0
+
+    frame_at(@receive_buffers + (@receive_at * BUFFER_BYTES), HW.hw_peek16(descriptor + ADVANCED_LENGTH_AT))
+  end
+
+  # makes the descriptor ready to be filled again
+  def give_back(descriptor)
+    if @family == QUEUES
+      HW.hw_poke64(descriptor, @receive_buffers + (@receive_at * BUFFER_BYTES))
+      HW.hw_poke64(descriptor + 8, 0)
+    else
+      HW.hw_poke8(descriptor + STATUS_AT, 0)
+    end
   end
 
   def wait_until_sent(descriptor)
@@ -255,7 +281,7 @@ class E1000 < NetworkCard
       HW.hw_poke64(@receive_ring + (index * DESCRIPTOR_BYTES), @receive_buffers + (index * BUFFER_BYTES))
     end
     point_at_ring(@receive_register, @receive_ring, RECEIVE_DESCRIPTORS)
-    write(@receive_register + RING_BUFFER_SIZE, BUFFER_2K) if @family == QUEUES
+    write(@receive_register + RING_BUFFER_SIZE, ADVANCED | BUFFER_2K) if @family == QUEUES
     enable_ring(@receive_register)
     write(@receive_register + RING_TAIL, RECEIVE_DESCRIPTORS - 1)
     write(RECEIVE_CONTROL, RECEIVE_SETTINGS)
