@@ -45,8 +45,11 @@ wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
 ruby tools/xray_wasm_sizes.rb "$B/ruby.o" > "$B/xray_sizes.txt"
 ruby tools/xray.rb WebAssembly "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
 $EMCC $OPT -c "$B/xray_data.c" -o "$B/xray.o"
+# X-ray's 2D map: the graph index projected to nodes, edges and a layout
+ruby tools/graph_map.rb "${GRAPH_BIN:-graphify-out/graph.bin}" "$B/graph_map.c"
+$EMCC $OPT -c "$B/graph_map.c" -o "$B/graph_map.o"
 # JSPI: a Fiber is a stack the engine suspends (wasm/fiber_jspi.c). The module runs in a worker.
-$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$B/fiber_jspi.o" "$B/xray.o" "$B/rt.a" -lm \
+$EMCC -O2 $EMFLAGS "$B/ruby.o" "$B/web.o" "$B/sound.o" "$B/disk.o" "$B/net.o" "$B/fiber_jspi.o" "$B/xray.o" "$B/graph_map.o" "$B/rt.a" -lm \
   -sJSPI -sJSPI_EXPORTS=rubyos_context_enter,rubyos_guarded_enter \
   -sEXPORTED_FUNCTIONS=_main,_rubyos_context_enter,_rubyos_guarded_enter \
   '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stackSave,$stackRestore' -sEXPORTED_RUNTIME_METHODS=ENV \
