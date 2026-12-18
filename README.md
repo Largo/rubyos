@@ -176,6 +176,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
 | `lib/ac97.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound card driver, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
+| `lib/timer.rb`, `lib/acpi.rb`, `lib/rtc.rb` | The timer: the processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock (found through the ACPI tables), with the old PIT as the fallback; `timer=pit`, `timer=pmtimer`, `timer=hpet` or `timer=rtc` on the kernel's command line picks one. The CMOS clock in BCD or binary, 12 or 24 hours |
 | `lib/rtl8139.rb`, `lib/net/` | Network card driver; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
 | `lib/ata.rb`, `lib/rubyfs.rb`, `lib/files.rb` | IDE disk driver, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
