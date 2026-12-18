@@ -7,7 +7,11 @@ require_relative 'lib/gfx'
 require_relative 'lib/input'
 require_relative 'lib/sched'
 require_relative 'lib/program'
+require_relative 'lib/pci_bus'
+require_relative 'lib/disk'
 require_relative 'lib/ata'
+require_relative 'lib/ahci'
+require_relative 'lib/nvme'
 require_relative 'lib/rubyfs'
 require_relative 'lib/files'
 require_relative 'lib/network_card'
@@ -112,7 +116,7 @@ module RubyOS
     Display.mode(W, H)
     @host_link = HostLink.new(lfb, W, H)
     @sched = Scheduler.new
-    @files = FileStore.new(RubyFS.new(AtaDisk.new))
+    @files = FileStore.new(RubyFS.new(Disk.find))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     t = HW.hw_ticks
