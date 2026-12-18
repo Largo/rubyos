@@ -16,7 +16,11 @@ require_relative 'lib/usb/usb_hub'
 require_relative 'lib/usb/usb'
 require_relative 'lib/sched'
 require_relative 'lib/program'
+require_relative 'lib/pci_bus'
+require_relative 'lib/disk'
 require_relative 'lib/ata'
+require_relative 'lib/ahci'
+require_relative 'lib/nvme'
 require_relative 'lib/rubyfs'
 require_relative 'lib/files'
 require_relative 'lib/network_card'
@@ -124,7 +128,7 @@ module RubyOS
     Serial.log "screen: #{Screen.kind}; memory: #{HW.hw_stat(0) >> 20} MB in #{HW.hw_stat(3)} pieces"
     @host_link = HostLink.new(Screen.mailbox, Screen.width, Screen.height)
     @sched = Scheduler.new
-    @files = FileStore.new(RubyFS.new(AtaDisk.new))
+    @files = FileStore.new(RubyFS.new(Disk.find))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
     Usb.start # keyboards and mice on USB, for PCs without PS/2 ones

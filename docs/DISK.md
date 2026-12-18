@@ -1,10 +1,14 @@
 # Files on disk
 
-RubyOS keeps its files on the first IDE disk, if there is one. Three pieces, all Ruby:
+RubyOS keeps its files on a disk: an IDE disk, a SATA disk or an NVMe SSD. All of it is Ruby:
 
 | File | What it is |
 |------|------------|
-| `lib/ata.rb` | `AtaDisk`: the ATA driver. PIO mode, LBA28, polling (no interrupt): IDENTIFY, READ SECTORS, WRITE SECTORS, CACHE FLUSH on ports `0x1F0`–`0x1F7` and `0x3F6` |
+| `lib/disk.rb` | `Disk`: what RubyFS needs from a disk, and `Disk.find`, which picks one (below). `DmaDisk`: what the AHCI and NVMe drivers share, sectors of 512 bytes on blocks of 512 or 4096 |
+| `lib/ata.rb` | `AtaDisk`: the IDE driver. PIO mode, LBA28, polling (no interrupt): IDENTIFY, READ SECTORS, WRITE SECTORS, CACHE FLUSH on ports `0x1F0`–`0x1F7` and `0x3F6` |
+| `lib/ahci.rb` | `AhciController`, `AhciDisk`: SATA through an AHCI controller (PCI class 01:06:01), polled: BIOS/OS handoff, the firmware's command engine stopped, IDENTIFY, READ/WRITE DMA EXT, FLUSH CACHE EXT, one command slot. CD drives and disks of 4096-byte sectors are left alone |
+| `lib/nvme.rb` | `NvmeDisk`: an NVMe controller (PCI class 01:08:02), polled: reset, admin queues, Identify, one I/O queue pair, Read, Write, Flush; the first active namespace, blocks of 512 to 4096 bytes |
+| `lib/pci_bus.rb` | `PCIBus`: PCI devices on every bus, following bridges (an SSD on a real PC sits behind one) |
 | `lib/rubyfs.rb` | `RubyFS`: the format below |
 | `lib/files.rb` | `FileStore` (`RubyOS.files`): the files in memory, and when they go to the disk |
 
@@ -14,6 +18,22 @@ is missing (`RUBYOS_DISK=path` names another one, `RUBYOS_DISK=none` boots witho
 
 `tools/rubyfs.rb IMAGE ls | cat NAME | put NAME | rm NAME` reads and changes an image from the host
 with the same `lib/rubyfs.rb`, while RubyOS is not running on it (like RubyOS, it formats a blank image).
+
+## Which disk
+
+`Disk.find` asks every driver for its disks, in this order: the IDE disk, the SATA disks (port by
+port), the NVMe SSDs. It only reads (the first 128 KB of each) and logs a `disk:` line per disk on
+the serial port, then takes the first disk that holds a RubyFS volume, else the first blank one,
+else the first one there is, which RubyFS then refuses to write to. So on a PC whose SSD holds
+another system and that has a second, blank disk, RubyOS uses the blank one and never writes to the
+SSD; with only the SSD, the files stay in memory.
+
+In QEMU, a SATA disk on the q35 machine: `-machine q35 -drive file=DISK,format=raw,if=none,id=d0
+-device ide-hd,drive=d0,bus=ide.0`; an NVMe SSD: `-drive file=DISK,format=raw,if=none,id=d0 -device
+nvme,drive=d0,serial=rubyos` (with `,logical_block_size=4096,physical_block_size=4096` for 4 KB
+blocks). `tools/disk-check-qemu.sh` boots twice with such options and checks that a file written in
+the first boot is there in the second, and that a foreign image is unchanged;
+`tools/disk-check-vbox.sh sata|nvme [blank|foreign]` does the same in VirtualBox.
 
 ## What happens when
 
