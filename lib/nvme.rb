@@ -87,14 +87,15 @@ class NvmeDisk < DmaDisk
 
   private
 
-  def read(register) = HW.hw_peek32(@registers + register)
-  def write(register, value) = HW.hw_poke32(@registers + register, value)
+  # the controller's registers; read and write are the disk's own
+  def register(offset) = HW.hw_peek32(@registers + offset)
+  def set_register(offset, value) = HW.hw_poke32(@registers + offset, value)
 
-  def read64(register) = read(register) | (read(register + 4) << 32)
+  def register64(offset) = register(offset) | (register(offset + 4) << 32)
 
-  def write64(register, value)
-    write(register, value & 0xFFFF_FFFF)
-    write(register + 4, value >> 32)
+  def set_register64(offset, value)
+    set_register(offset, value & 0xFFFF_FFFF)
+    set_register(offset + 4, value >> 32)
   end
 
   # Resets the controller, gives it the admin queues, identifies it and its
@@ -106,7 +107,7 @@ class NvmeDisk < DmaDisk
 
     PCIBus.enable_polled(@location)
     @registers = HW.hw_map(address, REGISTER_BYTES)
-    capabilities = read64(CAPABILITIES)
+    capabilities = register64(CAPABILITIES)
     return if capabilities & 0xFFFF_FFFF == 0xFFFF_FFFF
     return unless (capabilities >> 48) & 0x0F == 0 && allocated? # pages of 4 KB are allowed
 
@@ -141,16 +142,16 @@ class NvmeDisk < DmaDisk
 
   # a controller the firmware left enabled is stopped first
   def reset?
-    write(CONFIGURATION, read(CONFIGURATION) & ~ENABLE & 0xFFFF_FFFF)
+    set_register(CONFIGURATION, register(CONFIGURATION) & ~ENABLE & 0xFFFF_FFFF)
     Poll.reached?(@registers + STATUS, READY, 0, @timeout)
   end
 
   def enabled?
-    write(INTERRUPT_MASK_SET, 0xFFFF_FFFF)
-    write(ADMIN_QUEUE_SIZES, ((QUEUE_ENTRIES - 1) << 16) | (QUEUE_ENTRIES - 1))
-    write64(ADMIN_SUBMISSION_QUEUE, @queues[ADMIN])
-    write64(ADMIN_COMPLETION_QUEUE, @completions[ADMIN])
-    write(CONFIGURATION, QUEUE_ENTRY_SIZES | ENABLE)
+    set_register(INTERRUPT_MASK_SET, 0xFFFF_FFFF)
+    set_register(ADMIN_QUEUE_SIZES, ((QUEUE_ENTRIES - 1) << 16) | (QUEUE_ENTRIES - 1))
+    set_register64(ADMIN_SUBMISSION_QUEUE, @queues[ADMIN])
+    set_register64(ADMIN_COMPLETION_QUEUE, @completions[ADMIN])
+    set_register(CONFIGURATION, QUEUE_ENTRY_SIZES | ENABLE)
     Poll.reached?(@registers + STATUS, READY | FATAL, READY, @timeout)
   end
 
@@ -224,7 +225,7 @@ class NvmeDisk < DmaDisk
     HW.hw_poke32(entry + 36, second_page >> 32)
     dwords.size.times { |index| HW.hw_poke32(entry + 40 + (index * 4), dwords[index]) }
     @tails[queue] = (@tails[queue] + 1) % QUEUE_ENTRIES
-    write(doorbell(queue, false), @tails[queue])
+    set_register(doorbell(queue, false), @tails[queue])
     answered?(queue)
   end
 
@@ -240,7 +241,7 @@ class NvmeDisk < DmaDisk
     status = (HW.hw_peek32(entry + 12) >> 17) & 0x7FFF
     @heads[queue] = (@heads[queue] + 1) % QUEUE_ENTRIES
     @phases[queue] ^= 1 if @heads[queue] == 0
-    write(doorbell(queue, true), @heads[queue])
+    set_register(doorbell(queue, true), @heads[queue])
     status == 0
   end
 end

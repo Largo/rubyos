@@ -22,6 +22,8 @@ class Disk
   def sectors = 0
   def model = ''
   def name = 'no disk'
+  # the size of the device's own sectors
+  def block_bytes = SECTOR_BYTES
 
   def read(_lba, _count, _bytes, _offset); end
   def write(_lba, _count, _bytes, _offset); end
@@ -66,9 +68,10 @@ class Disk
     disk
   end
 
-  # "AHCI port 0: QEMU HARDDISK, 16 MB, blank"
+  # "NVMe namespace 1: Samsung SSD 980 1TB, 953869 MB in 4096-byte blocks, foreign"
   def description(kind)
-    "#{name}: #{model}, #{sectors / 2048} MB, #{%w[RubyFS blank foreign unreadable][kind]}"
+    "#{name}: #{model}, #{sectors / 2048} MB in #{block_bytes}-byte blocks, " \
+      "#{%w[RubyFS blank foreign unreadable][kind]}"
   end
 
   # Whether the disk starts with a RubyFS volume, is blank (RubyFS's rule:
@@ -125,7 +128,7 @@ class DmaDisk < Disk
   def present? = @blocks > 0
   def failed? = @failed
   def sectors = @blocks * (@block_bytes / SECTOR_BYTES)
-  attr_reader :model
+  attr_reader :model, :block_bytes
 
   # reads count sectors, starting at sector lba, into bytes[offset..]
   def read(lba, count, bytes, offset)
