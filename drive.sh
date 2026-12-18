@@ -20,7 +20,8 @@ key() {
 # BOOT_WAIT (seconds, default 15) is the wait before the first argument.
 # RUBYOS_DISK is the disk image (default build/disk.img, made blank when missing;
 # "none" boots without a disk). It is a path inside the container, under /os.
-# RUBYOS_ISO boots that CD image (tools/make-iso.sh) instead of the kernel file.
+# RUBYOS_ISO boots that CD image (tools/make-iso.sh) instead of the kernel file;
+#   "firmware": neither, the firmware boots a drive (a USB stick in RUBYOS_DRIVE).
 # RUBYOS_MACHINE adds machine options, for example a modern PC with UEFI:
 #   "-machine q35 -bios /usr/share/ovmf/bios.bin" (UEFI needs RUBYOS_ISO).
 # RUBYOS_DEVICES replaces the devices (default: standard VGA, AC97, RTL8139).
@@ -36,6 +37,7 @@ fi
 devices=${RUBYOS_DEVICES:-"-vga std -audiodev wav,id=snd,path=/os/$out.wav -device AC97,audiodev=snd -netdev user,id=net -device rtl8139,netdev=net"}
 boot="-kernel /os/build/rubyos.elf"
 [ -z "$RUBYOS_ISO" ] || boot="-cdrom $RUBYOS_ISO -boot d"
+[ "$RUBYOS_ISO" != firmware ] || boot= # the firmware boots what RUBYOS_DRIVE or RUBYOS_DEVICES give
 type_text() { c=$1; i=1; while [ $i -le ${#c} ]; do key "$(printf %s "$c" | cut -c$i)"; sleep 0.08; i=$((i+1)); done; }
 home() { for n in 1 2 3 4 5 6; do echo "mouse_move -400 -400"; sleep 0.05; done; }
 moveto() { x=$1; y=$2; while [ $x -gt 0 ] || [ $y -gt 0 ]; do dx=$((x > 200 ? 200 : x)); dy=$((y > 200 ? 200 : y)); echo "mouse_move $dx $dy"; x=$((x - dx)); y=$((y - dy)); sleep 0.05; done; }

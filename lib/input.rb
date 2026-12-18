@@ -177,6 +177,8 @@ class Mouse
   WAIT_TICKS = 10
   WAIT_LOOKS = 200_000
   LEFTOVERS = 64 # bytes at most to throw away after setup
+  PIC_MASK = 0x21 # the first interrupt controller's mask
+  KEYBOARD_IRQ = 2 # its bit for IRQ 1
 
   # Many new PCs have no PS/2 controller; the empty bus reads 0xFF there.
   def self.controller? = HW.hw_inb(STATUS) != 0xFF
@@ -219,11 +221,14 @@ class Mouse
       Serial.log 'input: no PS/2 controller'
       return
     end
-    Serial.log 'input: no PS/2 mouse' unless set_up_mouse
+    mask = HW.hw_inb(PIC_MASK)
+    HW.hw_outb(PIC_MASK, mask | KEYBOARD_IRQ) # the keyboard's interrupt would take the controller's answers
+    Serial.log 'input: no PS/2 mouse' unless mouse_ready?
     throw_away_leftovers
+    HW.hw_outb(PIC_MASK, mask)
   end
 
-  def set_up_mouse
+  def mouse_ready?
     return false unless sent?(STATUS, 0xA8) && sent?(STATUS, 0x20) # the second port on; the configuration?
 
     config = answer

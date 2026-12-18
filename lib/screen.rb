@@ -48,6 +48,7 @@ module Screen
   # Sets up the screen for a desktop of width x height (fewer on a smaller
   # firmware screen; Screen.width and Screen.height say how many).
   def self.open(width, height)
+    Serial.log "screen: the firmware's #{firmware_description}"
     if !bochs? && firmware_framebuffer?
       use_firmware_framebuffer(width, height)
     else
@@ -75,13 +76,26 @@ module Screen
   end
 
   def self.info(field) = HW.hw_boot_info(field)
+
+  # what GRUB said about the firmware's framebuffer, for the serial log
+  def self.firmware_description
+    return 'framebuffer: none' if info(ADDRESS) == 0
+
+    format('framebuffer: %dx%d, %d bits, pitch %d, at 0x%x, red/green/blue at bits %d/%d/%d',
+           info(WIDTH), info(HEIGHT), info(BITS), info(PITCH), info(ADDRESS),
+           info(RED_POSITION), info(GREEN_POSITION), info(BLUE_POSITION))
+  end
   def self.standard_order? = info(RED_POSITION) == 16 && info(BLUE_POSITION) == 0
   def self.swapped_order? = info(RED_POSITION) == 0 && info(BLUE_POSITION) == 16
 
   # Today's way on a virtual machine, and the last resort: without a firmware
   # framebuffer (QEMU's -kernel, the browser) the display card's memory.
   def self.use_bochs(width, height)
-    base = HW.hw_map_screen(PCI.memory_bar(PCI.find_class(PCI::DISPLAY)), (width * height * 4) + HostLink::SIZE)
+    bytes = (width * height * 4) + HostLink::SIZE
+    card = PCI.find_class(PCI::DISPLAY)
+    return draw_unseen(width, height, bytes) if card < 0
+
+    base = HW.hw_map_screen(PCI.memory_bar(card), bytes) # the browser port's card has no address: any will do
     Display.mode(width, height)
     Display.layout(width * 4, false)
     @origin = base
@@ -89,6 +103,16 @@ module Screen
     @height = height
     @mailbox = base + (width * height * 4)
     @kind = "Bochs display interface, #{width}x#{height}"
+  end
+
+  # No screen at all: the desktop is drawn into memory that nobody shows,
+  # rather than over the kernel at address 0. The system still runs.
+  def self.draw_unseen(width, height, bytes)
+    @origin = HW.hw_dma(bytes)
+    @width = width
+    @height = height
+    @mailbox = @origin + (width * height * 4)
+    @kind = 'none found, drawing into memory'
   end
 
   def self.use_firmware_framebuffer(width, height)

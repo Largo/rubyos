@@ -9,7 +9,7 @@
 #   for the PCnet card VirtualBox picks for "Other" guests
 # - disk: 16 MB on an IDE controller, for the files; RubyOS has no SATA driver
 # - sound: ICH AC97
-# - firmware: BIOS (RubyOS does not boot by UEFI)
+# - firmware: BIOS; RUBYOS_VM_FIRMWARE=efi makes a VM that boots by UEFI
 #
 # Run it again to start the VM once more; the disk keeps the files.
 # VBoxManage unregistervm RubyOS --delete removes the VM and its disk.
@@ -21,7 +21,7 @@ vm=${RUBYOS_VM:-RubyOS}
 if ! VBoxManage showvminfo "$vm" >/dev/null 2>&1; then
   VBoxManage createvm --name "$vm" --ostype Other_64 --register >/dev/null
   folder=$(dirname "$(VBoxManage showvminfo "$vm" --machinereadable | sed -n 's/^CfgFile="\(.*\)"$/\1/p')")
-  VBoxManage modifyvm "$vm" --memory 512 --vram 32 --graphicscontroller vmsvga --firmware bios \
+  VBoxManage modifyvm "$vm" --memory 512 --vram 32 --graphicscontroller vmsvga --firmware "${RUBYOS_VM_FIRMWARE:-bios}" \
     --ioapic on --mouse ps2 --keyboard ps2 \
     --nic1 nat --nictype1 82540EM \
     --audio-controller ac97 --audio-enabled on --audio-out on \
