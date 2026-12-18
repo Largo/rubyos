@@ -2,7 +2,8 @@
 // and a dashboard of 1 to 3 independent RubyOS instances fitted to the host
 // viewport. Each instance lives in its own worker, memory, canvas and
 // input/screen connection (see instance.js).
-import { createInstance, VIEWPORTS } from './instance.js?v=0.3.1';
+import { createInstance, VIEWPORTS } from './instance.js?v=0.3.1b';
+import { createScenarioDriver, scenarioCanDrive } from './driver.js?v=0.3.1b';
 
 const ORDER = ['desktop', 'tablet', 'mobile'];
 const ROW_ORDER = ['mobile', 'desktop', 'tablet'];
@@ -13,22 +14,29 @@ const PADDING = 12;
 const SCENARIOS = {
   gamer: {
     name: 'Gamer',
+    description: 'Checkers on Mobile · Byte-Y-Mice on Desktop · Chess on Tablet',
     views: ['desktop', 'tablet', 'mobile'],
     apps: { desktop: 'Byte-Y-Mice', tablet: 'Chess', mobile: 'Checkers' },
     autoStart: true,
+    canDrive: true,
   },
   qa: {
     name: 'QA & Debug',
+    description: 'checkers.rb in Code · X-ray map on Tablet · Checkers on Mobile',
     views: ['desktop', 'tablet', 'mobile'],
     apps: { desktop: 'Code', tablet: 'X-ray', mobile: 'Checkers' },
     sources: { desktop: { url: 'scenarios/checkers.rb', name: 'checkers.rb' } },
     xray: { tablet: 'Checkers' },
     autoStart: ['mobile'],
+    canDrive: false,
   },
   math: {
     name: 'Math Homework',
+    description: 'Notes on Desktop · Calculator on Mobile',
     views: ['desktop', 'mobile'],
     apps: { desktop: 'Notes', mobile: 'Calculator' },
+    autoStart: false,
+    canDrive: false,
   },
 };
 
@@ -50,6 +58,357 @@ let currentLayoutMode = null;
 let generation = 0;
 let teardownChain = Promise.resolve();
 let resizeQueued = false;
+
+// --- host bridge for the edge-injected INDEX ---------------------------------
+
+const BRIDGE_VERSION = 1;
+const BRIDGE_EVENT_LIMIT = 512;
+const bridgeEvents = [];
+const bridgeSubscribers = new Set();
+let bridgeSeq = 0;
+let bridgePhase = 'idle';
+let activeScenarioId = null;
+let activeScenarioSpec = null;
+let currentDriveRequested = false;
+let scenarioDriver = null;
+const deviceStates = new Map();
+const deviceApps = new Map();
+const logsByView = new Map();
+const appOpenAnnounced = new Set();
+
+function canvasSelector(view) {
+  return view === 'desktop' ? '#screen' : `#screen-${view}`;
+}
+
+function scenarioSnapshotList() {
+  return Object.keys(SCENARIOS).map((id) => {
+    const scenario = SCENARIOS[id];
+    return Object.freeze({
+      id,
+      name: scenario.name,
+      description: scenario.description,
+      views: Object.freeze([...scenario.views]),
+      apps: Object.freeze({ ...scenario.apps }),
+      canDrive: Boolean(scenario.canDrive || scenarioCanDrive(id)),
+    });
+  });
+}
+
+function emitBridgeEvent(type, payload = {}) {
+  try {
+    const envelope = Object.freeze({
+      v: BRIDGE_VERSION,
+      type: String(type),
+      seq: ++bridgeSeq,
+      time: Date.now(),
+      payload: payload && typeof payload === 'object' ? payload : { value: payload },
+    });
+    bridgeEvents.push(envelope);
+    if (bridgeEvents.length > BRIDGE_EVENT_LIMIT) {
+      bridgeEvents.splice(0, bridgeEvents.length - BRIDGE_EVENT_LIMIT);
+    }
+    for (const subscriber of [...bridgeSubscribers]) {
+      try { subscriber(envelope); } catch { /* fail open */ }
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('rubyos:event', { detail: envelope }));
+    } catch { /* fail open */ }
+    return envelope;
+  } catch {
+    return null;
+  }
+}
+
+function driverState() {
+  try {
+    return scenarioDriver ? scenarioDriver.getState() : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSnapshot() {
+  try {
+    const driverInfo = driverState();
+    const scenarioSpec = activeScenarioId ? SCENARIOS[activeScenarioId] : null;
+    const views = [...currentViews];
+    const devices = views.map((view) => {
+      const instance = active.find((candidate) => candidate.view === view);
+      const spec = VIEWPORTS[view];
+      let state = deviceStates.get(view) || 'booting';
+      try {
+        const live = instance?.state?.();
+        if (live) state = live;
+      } catch { /* fail open */ }
+      if (!['booting', 'ready', 'error'].includes(state)) state = 'booting';
+      return {
+        view,
+        name: spec?.name ?? view,
+        width: instance?.width ?? spec?.width ?? 0,
+        height: instance?.height ?? spec?.height ?? 0,
+        state,
+        app: deviceApps.get(view) ?? scenarioSpec?.apps?.[view] ?? null,
+        canvasSelector: canvasSelector(view),
+      };
+    });
+    return {
+      version: BRIDGE_VERSION,
+      ready: true,
+      phase: bridgePhase,
+      scenarioId: activeScenarioId,
+      scenarioName: scenarioSpec?.name ?? null,
+      views,
+      focusedView,
+      devices,
+      scenarios: scenarioSnapshotList(),
+      stepIndex: driverInfo?.stepIndex ?? 0,
+      stepCount: driverInfo?.stepCount ?? 0,
+      stepLabel: driverInfo?.stepLabel ?? '',
+      paused: Boolean(driverInfo?.paused),
+    };
+  } catch {
+    return {
+      version: BRIDGE_VERSION,
+      ready: false,
+      phase: 'failed',
+      scenarioId: null,
+      scenarioName: null,
+      views: [],
+      focusedView: null,
+      devices: [],
+      scenarios: scenarioSnapshotList(),
+      stepIndex: 0,
+      stepCount: 0,
+      stepLabel: '',
+      paused: false,
+    };
+  }
+}
+
+function stopScenarioDriver(reason = 'stopped') {
+  const current = scenarioDriver;
+  if (!current) return false;
+  try { current.stop(reason); } catch { /* fail open */ }
+  scenarioDriver = null;
+  return true;
+}
+
+function attachScenarioDriver(scenarioId, scenarioSpec) {
+  if (!scenarioId || !scenarioSpec || !scenarioCanDrive(scenarioId)) return null;
+  const driver = createScenarioDriver({
+    scenarioId,
+    scenario: scenarioSpec,
+    emit: (type, payload) => emitBridgeEvent(type, payload),
+    onPhase: (phase) => { bridgePhase = phase; },
+    pressKey: (view, key) => {
+      const instance = active.find((candidate) => candidate.view === view);
+      return instance ? instance.pressKey(key) : false;
+    },
+    isDeviceReady: (view) => {
+      const instance = active.find((candidate) => candidate.view === view);
+      if (!instance) return false;
+      try {
+        return Boolean(instance.isDesktopUp?.() && (instance.state?.() === 'ready' || deviceStates.get(view) === 'ready'));
+      } catch {
+        return false;
+      }
+    },
+    getLog: (view) => logsByView.get(view) || '',
+  });
+  scenarioDriver = driver;
+  driver.start();
+  return driver;
+}
+
+function phaseWhenReady() {
+  if (scenarioDriver || bridgePhase !== 'booting') return;
+  if (!active.length) return;
+  const ready = active.every((instance) => {
+    try {
+      return instance.isDesktopUp?.() && instance.state?.() === 'ready';
+    } catch {
+      return false;
+    }
+  });
+  if (ready) bridgePhase = 'ready';
+}
+
+function handleInstanceState(view, state) {
+  const previous = deviceStates.get(view);
+  deviceStates.set(view, state);
+  if (state === 'ready' && previous !== 'ready') {
+    emitBridgeEvent('device:ready', {
+      scenarioId: activeScenarioId,
+      view,
+      name: VIEWPORTS[view]?.name ?? view,
+      app: deviceApps.get(view) ?? null,
+      width: VIEWPORTS[view]?.width ?? 0,
+      height: VIEWPORTS[view]?.height ?? 0,
+      canvasSelector: canvasSelector(view),
+    });
+  }
+  if (state === 'error') bridgePhase = 'failed';
+  phaseWhenReady();
+}
+
+function handleInstanceLog(view, line) {
+  const text = `${line}\n`;
+  if (globalLog) globalLog.textContent += text;
+  logsByView.set(view, (logsByView.get(view) || '') + text);
+
+  let appName = null;
+  const opened = /share: the link opens (.+)$/.exec(line);
+  if (opened) appName = opened[1].trim();
+  else if (line.includes('share: opened ') && deviceApps.get(view) === 'Code') appName = 'Code';
+  if (!appName) return;
+  const key = `${view}:${appName}`;
+  if (appOpenAnnounced.has(key)) return;
+  appOpenAnnounced.add(key);
+  emitBridgeEvent('app:open', {
+    scenarioId: activeScenarioId,
+    view,
+    name: VIEWPORTS[view]?.name ?? view,
+    app: appName,
+  });
+}
+
+const hostControl = Object.freeze({
+  async launchDevices(views) {
+    try {
+      const list = Array.isArray(views) ? views : String(views ?? '').split(',');
+      const selection = canonicalize(list);
+      if (!selection.length) return false;
+      await bootSelection(selection, { updateUrl: true, scenario: null, drive: false });
+      return buildSnapshot();
+    } catch {
+      return false;
+    }
+  },
+  async openScenario(id) {
+    try {
+      const key = String(id ?? '');
+      if (!Object.hasOwn(SCENARIOS, key)) return false;
+      await bootSelection(SCENARIOS[key].views, { updateUrl: true, scenario: key, drive: false });
+      return buildSnapshot();
+    } catch {
+      return false;
+    }
+  },
+  async startScenario(id, options = {}) {
+    try {
+      const key = String(id ?? '');
+      if (!Object.hasOwn(SCENARIOS, key)) return false;
+      const drive = Boolean(options && options.drive);
+      await bootSelection(SCENARIOS[key].views, { updateUrl: true, scenario: key, drive });
+      return buildSnapshot();
+    } catch {
+      return false;
+    }
+  },
+  async takeTheWheel(id) {
+    try {
+      const key = id === undefined || id === null ? activeScenarioId : String(id);
+      if (!key || !Object.hasOwn(SCENARIOS, key)) return false;
+      return await hostControl.startScenario(key, { drive: true });
+    } catch {
+      return false;
+    }
+  },
+  pause() {
+    try {
+      return scenarioDriver ? scenarioDriver.pause() : false;
+    } catch {
+      return false;
+    }
+  },
+  resume() {
+    try {
+      return scenarioDriver ? scenarioDriver.resume() : false;
+    } catch {
+      return false;
+    }
+  },
+  stop() {
+    try {
+      const current = scenarioDriver;
+      if (!current) return false;
+      return current.stop('user');
+    } catch {
+      return false;
+    }
+  },
+  async reset() {
+    try {
+      const scenarioId = activeScenarioId;
+      const views = scenarioId && Object.hasOwn(SCENARIOS, scenarioId)
+        ? [...SCENARIOS[scenarioId].views]
+        : [...currentViews];
+      const drive = Boolean(scenarioId && currentDriveRequested && scenarioCanDrive(scenarioId));
+      if (!scenarioId && !views.length) return false;
+      stopScenarioDriver('reset');
+      emitBridgeEvent('scenario:reset', { scenarioId, views, drive });
+      if (scenarioId) {
+        await bootSelection(SCENARIOS[scenarioId].views, { updateUrl: true, scenario: scenarioId, drive });
+      } else {
+        await bootSelection(views, { updateUrl: true, scenario: null, drive: false });
+      }
+      return buildSnapshot();
+    } catch {
+      return false;
+    }
+  },
+  async step() {
+    try {
+      if (!scenarioDriver) return false;
+      return await scenarioDriver.step();
+    } catch {
+      return false;
+    }
+  },
+});
+
+function installHostBridge() {
+  const bridge = Object.freeze({
+    version: BRIDGE_VERSION,
+    subscribe(fn) {
+      try {
+        if (typeof fn !== 'function') return () => {};
+        bridgeSubscribers.add(fn);
+        return () => {
+          try { bridgeSubscribers.delete(fn); } catch { /* fail open */ }
+        };
+      } catch {
+        return () => {};
+      }
+    },
+    getEvents(limit = 100) {
+      try {
+        let count = Number(limit);
+        if (!Number.isFinite(count)) count = 100;
+        count = Math.max(0, Math.min(bridgeEvents.length, Math.floor(count)));
+        if (count === 0) return [];
+        return bridgeEvents.slice(bridgeEvents.length - count);
+      } catch {
+        return [];
+      }
+    },
+    getSnapshot() {
+      return buildSnapshot();
+    },
+    control: hostControl,
+  });
+  try {
+    window.RubyOSHost = bridge;
+  } catch { /* fail open */ }
+  emitBridgeEvent('bridge:ready', {
+    version: BRIDGE_VERSION,
+    scenarios: scenarioSnapshotList().map((scenario) => scenario.id),
+  });
+}
+
+try {
+  installHostBridge();
+} catch { /* fail open: never break page boot */ }
 
 // A shared-program address: Code opens the text named without saving or running it.
 function sharedCodeAddress(text, name) {
@@ -341,25 +700,47 @@ function showAbout() {
 
 function showChooser() {
   generation += 1; // invalidate any boot still in progress
+  stopScenarioDriver('chooser');
+  activeScenarioId = null;
+  activeScenarioSpec = null;
+  currentDriveRequested = false;
+  bridgePhase = 'idle';
+  deviceStates.clear();
+  deviceApps.clear();
+  logsByView.clear();
+  appOpenAnnounced.clear();
   stopActive();
   dashboard.replaceChildren();
   instanceLogs.replaceChildren();
   globalLog.textContent = '';
   about.hidden = true;
   chooser.hidden = false;
+  emitBridgeEvent('view:change', { views: [], scenarioId: null });
   clearViewsUrl();
 }
 
-async function bootSelection(views, { updateUrl = false, scenario = null } = {}) {
+async function bootSelection(views, { updateUrl = false, scenario = null, drive = false } = {}) {
   const selection = canonicalize(views);
   if (!selection.length) {
     showAbout();
     return;
   }
+  const previousViews = [...currentViews];
+  stopScenarioDriver('switch');
   const token = ++generation;
   if (updateUrl) setUrlViews(selection, scenario);
+  stopActive();
   await teardownChain;
   if (token !== generation) return;
+
+  activeScenarioId = scenario && Object.hasOwn(SCENARIOS, scenario) ? scenario : null;
+  activeScenarioSpec = activeScenarioId ? SCENARIOS[activeScenarioId] : null;
+  currentDriveRequested = Boolean(drive && activeScenarioId && scenarioCanDrive(activeScenarioId));
+  bridgePhase = 'booting';
+  deviceStates.clear();
+  deviceApps.clear();
+  logsByView.clear();
+  appOpenAnnounced.clear();
 
   dashboard.replaceChildren();
   instanceLogs.replaceChildren();
@@ -373,7 +754,7 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
   chooser.hidden = true;
 
   const resetDisk = new URLSearchParams(location.search).get('disk') === 'new';
-  const scenarioSpec = scenario ? SCENARIOS[scenario] : null;
+  const scenarioSpec = activeScenarioSpec;
 
   // A scenario source is fetched once as a shared program (never run).
   const sourceAddresses = {};
@@ -402,6 +783,18 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
     }
     const autoStart = scenarioSpec?.autoStart === true
       || (Array.isArray(scenarioSpec?.autoStart) && scenarioSpec.autoStart.includes(view));
+    deviceStates.set(view, 'booting');
+    deviceApps.set(view, launchApp);
+    emitBridgeEvent('device:boot', {
+      scenarioId: activeScenarioId,
+      view,
+      name: VIEWPORTS[view].name,
+      width: VIEWPORTS[view].width,
+      height: VIEWPORTS[view].height,
+      state: 'booting',
+      app: launchApp,
+      canvasSelector: canvasSelector(view),
+    });
     const instance = createInstance(view, {
       canvas,
       statusEl,
@@ -410,8 +803,11 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
       launchApp,
       launchAddress: launchAddr,
       autoStart,
-      onLog: (line) => { globalLog.textContent += `${line}\n`; },
-      onState: (state, text) => updateFrameState(frame, stateEl, state, text),
+      onLog: (line) => handleInstanceLog(view, line),
+      onState: (state, text) => {
+        updateFrameState(frame, stateEl, state, text);
+        handleInstanceState(view, state);
+      },
       onFocus: (focused) => setFocused(focused),
     });
     instances.push(instance);
@@ -438,6 +834,27 @@ async function bootSelection(views, { updateUrl = false, scenario = null } = {})
   };
   window.rubyosViews = () => active.map((instance) => instance.view);
   window.rubyosInstance = (view) => active.find((instance) => instance.view === view);
+
+  emitBridgeEvent('view:change', {
+    views: [...selection],
+    previousViews,
+    focusedView: initialFocus,
+    scenarioId: activeScenarioId,
+  });
+  if (activeScenarioId) {
+    const driver = currentDriveRequested
+      ? attachScenarioDriver(activeScenarioId, activeScenarioSpec)
+      : null;
+    emitBridgeEvent('scenario:start', {
+      scenarioId: activeScenarioId,
+      name: activeScenarioSpec?.name ?? null,
+      description: activeScenarioSpec?.description ?? null,
+      views: [...selection],
+      apps: { ...(activeScenarioSpec?.apps ?? {}) },
+      drive: Boolean(driver),
+      stepCount: driver?.totalSteps ?? 0,
+    });
+  }
 }
 
 // --- page controls ---

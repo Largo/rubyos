@@ -2,7 +2,7 @@
 // sleeps with Atomics.wait when it is idle (wasm/web.c), which only a worker
 // may do. So the page hears from here by messages, and talks back through the
 // shared memory alone.
-importScripts('rubyos.js?v=0.3.1');
+importScripts('rubyos.js?v=0.3.1b');
 
 const stopped = (error) => postMessage({ error: String(error) });
 self.onunhandledrejection = (event) => stopped(event.reason);
@@ -13,7 +13,7 @@ const fiberStack = new URLSearchParams(location.search).get('fiber-stack') || '1
 // compiles what has arrived. total is 0 when the server compresses: then the
 // length it announces is not the one counted here.
 function instantiateWithProgress(imports, done) {
-  fetch('rubyos.wasm?v=0.3.1').then((response) => {
+  fetch('rubyos.wasm?v=0.3.1b').then((response) => {
     const total = response.headers.get('Content-Encoding') ? 0 : Number(response.headers.get('Content-Length'));
     let received = 0;
     const counted = response.body.pipeThrough(new TransformStream({

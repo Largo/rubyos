@@ -1,10 +1,10 @@
 // One independent RubyOS instance of the web hypervisor: its own worker and
 // WebAssembly memory, HostLink screen/input, canvas, sound card connection,
 // network router and namespaced disk.
-import { createScreen } from './desktop.js?v=0.3.1';
-import { connectSound } from './sound.js?v=0.3.1';
-import { createDisk } from './disk.js?v=0.3.1';
-import { connectNetwork } from './net.js?v=0.3.1';
+import { createScreen } from './desktop.js?v=0.3.1b';
+import { connectSound } from './sound.js?v=0.3.1b';
+import { createDisk } from './disk.js?v=0.3.1b';
+import { connectNetwork } from './net.js?v=0.3.1b';
 
 export const VIEWPORTS = {
   desktop: { name: 'Desktop', width: 1280, height: 720 },
@@ -131,7 +131,7 @@ export function createInstance(view, options) {
     }
     screen.showStatus('Downloading the RubyOS kernel…');
 
-    worker = new Worker(`kernel-worker.js?v=0.3.1${location.search ? `&${location.search.slice(1)}` : ''}`);
+    worker = new Worker(`kernel-worker.js?v=0.3.1b${location.search ? `&${location.search.slice(1)}` : ''}`);
     worker.onmessage = async ({ data }) => {
       if (destroyed) return;
       if (data.log !== undefined) {
@@ -189,6 +189,9 @@ export function createInstance(view, options) {
     height,
     canvas,
     isDesktopUp: () => screen.isDesktopUp(),
+    state: () => state,
+    pressKey: (name) => screen.pressKey(name),
+    clickAt: (x, y, clicks = 1) => screen.clickAt(x, y, clicks),
     focus: () => canvas.focus({ preventScroll: true }),
     paste: (text) => screen.pasteText(text),
     notice: (text, ms) => screen.notice(text, ms),

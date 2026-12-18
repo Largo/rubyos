@@ -99,6 +99,27 @@ async function run() {
   await chooser(page);
   await page.goto(URL);
   await desktopUp(page);
+  const bridge = await page.evaluate(() => {
+    const host = window.RubyOSHost;
+    if (!host) return null;
+    const snapshot = host.getSnapshot();
+    return {
+      version: host.version,
+      frozen: Object.isFrozen(host),
+      phase: snapshot.phase,
+      views: snapshot.views,
+      device: snapshot.devices[0] || null,
+      scenarios: snapshot.scenarios.map((scenario) => scenario.id),
+      bridgeReady: host.getEvents(500).some((event) => event.type === 'bridge:ready'),
+    };
+  });
+  if (!bridge || bridge.version !== 1 || !bridge.frozen || !bridge.bridgeReady
+      || bridge.phase !== 'ready' || bridge.views.join(',') !== 'desktop'
+      || bridge.device?.state !== 'ready' || bridge.device?.canvasSelector !== '#screen'
+      || bridge.scenarios.join(',') !== 'gamer,qa,math') {
+    throw new Error(`host bridge snapshot is wrong: ${JSON.stringify(bridge)}`);
+  }
+  console.log('ok: host bridge ready with a complete snapshot');
   await logged(page, 'New disk formatted');
   await logged(page, 'net: address 10.0.2.15');
   await fillInPaint(page);

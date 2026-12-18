@@ -378,6 +378,65 @@ export function createScreen(options) {
     pressScancode(0x1C);
   }
 
+  // Logical key names (as RubyOS's KeyEvent.name uses them) to scancodes.
+  // Host-injected input, so scenarios and the INDEX driver do not depend on
+  // browser focus and never steal it from the page.
+  const KEY_NAMES = {
+    enter: [0x1C, false], return: [0x1C, false],
+    escape: [0x01, false], esc: [0x01, false],
+    tab: [0x0F, false], backspace: [0x0E, false],
+    space: [0x39, false], spacebar: [0x39, false],
+    up: [0x48, true], down: [0x50, true], left: [0x4B, true], right: [0x4D, true],
+    home: [0x47, true], end: [0x4F, true],
+    pageup: [0x49, true], pagedown: [0x51, true],
+    insert: [0x52, true], delete: [0x53, true],
+  };
+
+  function resolveLogicalKey(name) {
+    const raw = String(name ?? '').trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (KEY_NAMES[lower]) {
+      const [code, extended] = KEY_NAMES[lower];
+      return { code, extended, shifted: false };
+    }
+    const functionKey = /^f([1-9]|1[0-2])$/.exec(lower);
+    if (functionKey) {
+      const code = SCANCODES[`F${functionKey[1]}`];
+      return code === undefined ? null : { code, extended: false, shifted: false };
+    }
+    const character = raw.length === 1 ? lower : (lower.length === 1 ? lower : null);
+    if (character && US_CHARACTERS[character]) {
+      const [code, shifted] = US_CHARACTERS[character];
+      return { code, extended: false, shifted };
+    }
+    return null;
+  }
+
+  function pressKey(name) {
+    if (destroyed) return false;
+    const key = resolveLogicalKey(name);
+    if (!key || mailbox < 0) return false;
+    if (key.shifted) sendScancode(SHIFT, false);
+    sendScancode(key.code, false, key.extended);
+    sendScancode(key.code, true, key.extended);
+    if (key.shifted) sendScancode(SHIFT, true);
+    return true;
+  }
+
+  function clickAt(x, y, clicks = 1) {
+    if (destroyed || mailbox < 0) return false;
+    pointerX = Math.max(0, Math.min(width - 1, Math.round(Number(x) || 0)));
+    pointerY = Math.max(0, Math.min(height - 1, Math.round(Number(y) || 0)));
+    const count = Math.max(1, Math.min(255, Math.round(Number(clicks) || 1)));
+    sendMouse(0);
+    buttons |= 1;
+    sendMouse(count);
+    buttons &= ~1;
+    sendMouse();
+    return true;
+  }
+
   function tellAddress(address = location.href) {
     sendBytes(ADDRESS, new TextEncoder().encode(address).subarray(0, MAX_PASTE_BYTES));
     sendEvent((ADDRESS << 24) | (ADDRESS_END << 16), 0);
@@ -468,6 +527,8 @@ export function createScreen(options) {
     connect,
     pasteText,
     pressEnter,
+    pressKey,
+    clickAt,
     tellAddress,
     requestFullscreen,
     isDesktopUp: () => desktopUp,
