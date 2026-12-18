@@ -77,6 +77,7 @@ static int cmos_read(void) {
 /* two PCI devices: the screen, whose memory is wherever hw_map says, and the sound card */
 static uint32_t pci_read(void) {
   int device = (pci_address >> 8) & 0xFF, offset = pci_address & 0xFC;
+  if ((pci_address >> 16) & 0xFF) return 0xFFFFFFFFu; /* all on bus 0 */
   if (device == SOUND_PCI_DEVICE) return sound_pci_read(offset);
   if (device == NET_PCI_DEVICE) return net_pci_read(offset);
   if (device != VGA_DEVICE) return 0xFFFFFFFFu;
@@ -200,13 +201,18 @@ long hw_map(long physical, long length) {
   return (long)screen;
 }
 
+/* the screen is what hw_map gives; there is no boot loader and no firmware framebuffer */
+long hw_map_screen(long physical, long length) { return hw_map(physical, length); }
+long hw_boot_info(long field) { (void)field; return 0; }
+
 /* memory a device reads by itself: here any memory will do, the page sees all of it */
 long hw_dma(long length) { return (long)calloc(1, length); }
 long hw_stdout(void) { fflush(stdout); return host_stdout_byte(); }
 
-/* 0: memory there is, 1: memory in use, 2: page faults */
+/* 0: memory there is, 1: memory in use, 2: page faults, 3: in how many pieces */
 long hw_stat(long what) {
   if (what == 0) return (long)emscripten_get_heap_max();
   if (what == 1) return (long)mallinfo().uordblks;
+  if (what == 3) return 1;            /* the heap is one piece */
   return 0;
 }
