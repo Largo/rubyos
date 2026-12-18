@@ -45,6 +45,19 @@ module PCIBuses
     address
   end
 
+  # the address of the device's first memory region, or 0
+  def self.first_memory_address(device)
+    n = 0
+    while n < 6
+      low = PCI.read(device, 0x10 + (n * 4))
+      address = memory_address(device, n)
+      return address if address != 0
+
+      n += (low & 7) == 4 ? 2 : 1 # a 64-bit region takes two registers
+    end
+    0
+  end
+
   # Adds the functions on one bus to found, and the buses behind its bridges
   # to buses. An empty slot answers 0xFFFF; only a device whose header says
   # so has functions 1 to 7.

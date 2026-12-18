@@ -43,6 +43,7 @@ class E1000 < NetworkCard
   STATUS = 0x0008
   EEPROM_READ = 0x0014
   CONTROL_MORE = 0x0018
+  PHY_ACCESS = 0x0020 # the card's line to its PHY, the chip at the cable end
   INTERRUPT_MASK_CLEAR = 0x00D8
   RECEIVE_CONTROL = 0x0100
   TRANSMIT_CONTROL = 0x0400
@@ -65,6 +66,11 @@ class E1000 < NetworkCard
   LINK_UP = 1 << 6
   DRIVER_LOADED = 1 << 28 # in CONTROL_MORE: tells the firmware a driver runs the card
   RING_ENABLE = 1 << 25 # in RING_CONTROL
+  # in PHY_ACCESS: write a register of PHY number 1; READY when it is done
+  PHY_WRITE = (1 << 21) | (1 << 26)
+  PHY_READY = 1 << 28
+  # the PHY's control register: negotiate speed with the other end, now
+  NEGOTIATE = 0x1000 | 0x0200 | 0x0100 | 0x0040
   BUFFER_2K = 2 # in RING_BUFFER_SIZE, in KB; the descriptors stay legacy
   NOT_ANSWERING = 0xFFFFFFFF # what a card that is gone or asleep reads
   # receiver on, broadcasts too, 2048-byte buffers, checksum stripped
@@ -193,6 +199,15 @@ class E1000 < NetworkCard
     write(INTERRUPT_MASK_CLEAR, 0xFFFFFFFF)
     write(CONTROL, read(CONTROL) | LINK_UP)
     write(CONTROL_MORE, read(CONTROL_MORE) | DRIVER_LOADED) unless @family == CLASSIC
+    negotiate_link if @family == QUEUES
+  end
+
+  # The QUEUES cards bring the link up only once the PHY has negotiated with
+  # the other end, and Linux starts that after a reset; so does RubyOS.
+  def negotiate_link
+    write(PHY_ACCESS, PHY_WRITE | NEGOTIATE) # register 0, the PHY's control
+    deadline = HW.hw_ticks + 10
+    nil while read(PHY_ACCESS) & PHY_READY == 0 && HW.hw_ticks < deadline
   end
 
   # The newer cards cannot be read for a moment after the reset (Linux waits
