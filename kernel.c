@@ -14,6 +14,7 @@ void syscall_entry(void); void enter_user(void *);
 static inline void out8(uint16_t p, u8 v){ __asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
 static inline u8 in8(uint16_t p){ u8 v; __asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
 static inline void wrmsr(u32 m, u64 v){ __asm__ volatile("wrmsr"::"c"(m),"a"((u32)v),"d"((u32)(v>>32))); }
+static inline u64 rdmsr(u32 m){ u32 lo, hi; __asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(m)); return ((u64)hi<<32)|lo; }
 static void serial(char c){ while(!(in8(0x3FD)&0x20)); out8(0x3F8,c); }
 static void say(const char*s){ while(*s) serial(*s++); }
 static void hex(u64 v){ for(int i=60;i>=0;i-=4) serial("0123456789abcdef"[(v>>i)&15]); }
@@ -87,7 +88,16 @@ static volatile u8 mice[256]; static volatile u8 mr, mw;
    block runs at the interpreter's next safe point, where it can stop a program (Scheduler#stop_requested?)
    or take the CPU from it (Scheduler#preempt) */
 static void (*alarm_handler)(int);
-__attribute__((interrupt)) static void on_timer(struct iframe *f){ ++ticks; if (alarm_handler) alarm_handler(14); out8(0x20,0x20); }
+static void tick(void){ ++ticks; if (alarm_handler) alarm_handler(14); }
+/* the PIT through the PIC (IRQ 0), or the local APIC's own timer (lib/timer.rb picks one) */
+__attribute__((interrupt)) static void on_timer(struct iframe *f){ tick(); out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_apic_timer(struct iframe *f){
+  tick(); u64 base=rdmsr(0x1B);
+  if (base&0x400) wrmsr(0x80B,0); else *(volatile u32*)((base&0xFFFFF000UL)+0xB0)=0;   /* x2APIC: an MSR; else MMIO */
+}
+/* spurious interrupts (the APIC's, the PICs' IRQ 7 and 15) get no end of interrupt, except the master's for the slave */
+__attribute__((interrupt)) static void on_spurious(struct iframe *f){}
+__attribute__((interrupt)) static void on_spurious_slave(struct iframe *f){ out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_mouse(struct iframe *f){ mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
 
@@ -132,7 +142,15 @@ long syscall_c(long a, long b, long c, long d, long e, long f, long nr){
   say("[syscall? "); hex(nr); say("]\n"); return -38;
 }
 
+/* the multiboot information, copied before the memory it is in is given out: with the command line and the memory map */
+static u32 boot_info[32]; static char boot_cmdline[256]; static u8 boot_mmap[4096];
+static void keep_boot_info(u32 *mbi){
+  memcpy(boot_info,mbi,sizeof boot_info);
+  if (mbi[0]&4) { strncpy(boot_cmdline,(char*)(u64)mbi[4],sizeof boot_cmdline-1); boot_info[4]=(u32)(u64)boot_cmdline; }
+  if (mbi[0]&64) { if (mbi[11]>sizeof boot_mmap) boot_info[11]=sizeof boot_mmap; memcpy(boot_mmap,(void*)(u64)mbi[12],boot_info[11]); boot_info[12]=(u32)(u64)boot_mmap; }
+}
 void kmain(u32 *mbi){
+  keep_boot_info(mbi);
   out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
   next_frame=((u64)_end+PAGE-1)&~(PAGE-1); top_frame=0x100000+(u64)mbi[2]*1024; if (top_frame>1UL<<30) top_frame=1UL<<30;
   top_frame&=~(PAGE-1);
@@ -140,6 +158,7 @@ void kmain(u32 *mbi){
   gdt[3]=(sizeof tss-1)|((t&0xFFFFFF)<<16)|(0x89UL<<40)|((t>>24&0xFF)<<56); gdt[4]=t>>32;
   __asm__ volatile("ltr %w0"::"r"(0x18));
   gate(6,on_ud,1); gate(13,on_gp,1); gate(14,on_fault,1); gate(32,on_timer,2); gate(33,on_key,2); gate(44,on_mouse,2);
+  gate(39,on_spurious,2); gate(47,on_spurious_slave,2); gate(48,on_apic_timer,2); gate(255,on_spurious,2);
   struct { uint16_t n; u64 p; } __attribute__((packed)) idtr={sizeof idt-1,(u64)idt};
   __asm__ volatile("lidt %0"::"m"(idtr));
   wrmsr(0xC0000081,(0x08UL<<32)); wrmsr(0xC0000082,(u64)syscall_entry); wrmsr(0xC0000084,0x700);
@@ -182,3 +201,6 @@ void hw_poke8(long a,long v){ *(volatile u8*)a=v; }
 long hw_peek8(long a){ return *(volatile u8*)a; }
 long hw_stdout(void){ if (outr==outw) fflush(0); return outr==outw ? -1 : (u8)out[outr++%sizeof out]; }
 long hw_stat(long w){ return w==0?(long)(top_frame-((u64)_end)):w==1?(long)(used_frames*PAGE):(long)faults; }
+void hw_wrmsr(long m,long v){ wrmsr(m,v); }
+long hw_rdmsr(long m){ return rdmsr(m); }
+long hw_boot_info(void){ return (long)boot_info; }

@@ -210,3 +210,8 @@ long hw_stat(long what) {
   if (what == 1) return (long)mallinfo().uordblks;
   return 0;
 }
+
+/* no local APIC and no boot loader here: lib/timer.rb keeps the PIT's ticks, which hw_ticks gives */
+long hw_rdmsr(long msr) { (void)msr; return 0; }
+void hw_wrmsr(long msr, long value) { (void)msr; (void)value; }
+long hw_boot_info(void) { return 0; }

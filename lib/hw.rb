@@ -23,6 +23,9 @@ module HW
   ffi_func :hw_dma,    [:long], :long
   ffi_func :hw_stat,   [:long], :long
   ffi_func :hw_stdout, [], :long
+  ffi_func :hw_rdmsr,  [:long], :long
+  ffi_func :hw_wrmsr,  %i[long long], :void
+  ffi_func :hw_boot_info, [], :long
 end
 
 # The hardware for irb, which can call compiled methods but not C functions
@@ -88,11 +91,8 @@ module Clock
     @show_seconds = enabled
   end
 
-  def self.cmos(reg)
-    HW.hw_outb(0x70, reg)
-    v = HW.hw_inb(0x71)
-    ((v >> 4) * 10) + (v & 15)
-  end
+  # a register of the CMOS clock, as a number (lib/rtc.rb)
+  def self.cmos(reg) = CmosRtc.read(reg)
 
   # Local minutes counted from the midnight of the UTC day: below 0 the
   # local date is the day before, from MINUTES_PER_DAY on the day after.

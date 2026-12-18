@@ -9,6 +9,8 @@ module PreciseTime
   READ_BACK_CHANNEL0 = 0xC2 # latch the count and the status of channel 0
 
   def self.micros
+    return SystemTimer.micros if SystemTimer.local_apic? # the PIT may not even count then (lib/timer.rb)
+
     loop do
       tick = HW.hw_ticks
       Port.outb(0x43, READ_BACK_CHANNEL0)
