@@ -122,7 +122,8 @@ What users expect of every app:
   (64-bit, 0 for I/O), `PCI.enable(device)` (bus mastering), `PCI.enable_polled(device)` (and its
   interrupt off), `HW.hw_dma(bytes)` → physically contiguous memory below 1 GB (16 MB in total, never
   given back), `HW.hw_map(phys, bytes)` for MMIO. `HW.hw_peek8/poke8/peek16/poke16/peek32/poke32`
-  access memory by address. Every wait on hardware needs a limit in `HW.hw_ticks` (100 a second), and
+  access memory by address; a write to the kernel's code or constants, or any access to the first 4 KB,
+  stops the kernel. Every wait on hardware needs a limit in `HW.hw_ticks` (100 a second), and
   a missing device reads all ones.
 - The network ([NETWORK.md](NETWORK.md)): `RubyOS.net.up?`, `RubyOS.net.start(HttpRequest.new(RubyOS.net, url))`,
   then `done?`, `failed?`, `error`, `status` and `body` in `tick`. Plain HTTP only.
