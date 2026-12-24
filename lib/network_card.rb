@@ -20,6 +20,13 @@ class NetworkCard
 
   def transmit(_frame); end
 
+  # Is the network behind the card one that may be joined later (Wi-Fi)?
+  # Then it is worth asking for an address again when nobody answered.
+  def joins_later? = false
+
+  # how often the network came back after it was lost
+  def returns = 0
+
   # the first card a driver here knows: QEMU's default for RubyOS, then
   # Intel's (VirtualBox's, QEMU's others, most Intel PCs'), then the Realtek
   # of most desktop boards

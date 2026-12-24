@@ -1,8 +1,10 @@
-# USB keyboards and mice, for PCs without PS/2 ones: every xHCI controller,
-# the devices on its root ports and behind hubs, and what they type and
-# move, fed into the same Keyboard and Mouse the PS/2 drivers fill.
+# USB keyboards and mice, for PCs without PS/2 ones, and network adapters
+# (lib/usb/usb_network.rb): every xHCI controller, the devices on its root
+# ports and behind hubs, and what they type and move, fed into the same
+# Keyboard and Mouse the PS/2 drivers fill.
 #
-# Polled with the rest of the input, once or twice a frame. Without an xHCI
+# Polled with the rest of the input, once or twice a frame, and by the net
+# task when a network adapter is there. Without an xHCI
 # controller nothing here does anything, and the firmware keeps a
 # controller it is not taken from.
 module Usb
@@ -11,6 +13,7 @@ module Usb
   @keyboards = []
   @mice = []
   @hubs = []
+  @network_card = nil
   # Root ports whose device failed to set up, as (PCI device << 8) | port.
   # Retried only when a device is plugged in anew: the reset itself queues
   # a port event, and retrying on that would reset the device every frame.
@@ -21,6 +24,8 @@ module Usb
   def self.present? = !@controllers.empty?
   def self.keyboard_count = @keyboards.size
   def self.mouse_count = @mice.size
+  # the USB network adapter in use, or nil; one that kept failing is given up
+  def self.network_card = @network_card&.present? ? @network_card : nil
 
   # starts every controller and sets up what is plugged in
   def self.start
@@ -40,14 +45,20 @@ module Usb
   def self.poll(keyboard, mouse)
     return if @controllers.empty?
 
-    @controllers.each do |controller|
-      controller.poll.each { |event| handle(controller, event) }
-    end
+    take_events
     @keyboards.each { |usb_keyboard| usb_keyboard.repeat(@scancodes) }
     @scancodes.each { |code| keyboard.feed(code) }
     @scancodes = []
     @moves.each { |dx, dy, buttons, wheel| mouse.move_to(mouse.x + dx, mouse.y + dy, buttons, wheel, 0) }
     @moves = []
+  end
+
+  # What the controllers have to say. Reports of keys and movements are kept
+  # for the next poll.
+  def self.take_events
+    @controllers.each do |controller|
+      controller.poll.each { |event| handle(controller, event) }
+    end
   end
 
   def self.handle(controller, event)
@@ -66,6 +77,8 @@ module Usb
     usb_mouse&.report(usb_mouse.pipe.take(event), @moves)
     hub = @hubs.find { |candidate| candidate.pipe.answers?(controller, event) }
     hub&.report(hub.pipe.take(event))
+    card = @network_card
+    card.transfer_done(event) if card&.answers?(controller, event)
   end
 
   # a device was plugged into a root port, or pulled out
@@ -101,7 +114,7 @@ module Usb
   end
 
   # sets up a device that was just reset, and drives it if it is a keyboard,
-  # a mouse or a hub
+  # a mouse, a hub or a network adapter
   def self.attach(controller, root_port, route, depth, speed, tt_slot, tt_port)
     device = UsbDevice.new(controller, root_port, route, depth, speed, tt_slot, tt_port)
     device.set_up
@@ -113,8 +126,26 @@ module Usb
     @devices << device
     if device.hub?
       attach_hub(device)
-    else
+    elsif device.interfaces.any?(&:boot_hid?)
       attach_input(device)
+    else
+      attach_network(device)
+    end
+  end
+
+  # A network adapter, if the device is one. The Network notices the new
+  # card by itself. One is used at a time.
+  def self.attach_network(device)
+    function = device.network_function
+    if function.nil?
+      Serial.log "usb: #{device.description}: class #{device.device_class}, not used"
+    elsif @network_card
+      Serial.log "usb: #{device.description}: a second network adapter, not used"
+    else
+      card = UsbNetworkCard.for(device, function)
+      @network_card = card if card.started?
+      Serial.log "usb: #{device.description}: #{card.name}#{', did not start' unless @network_card}"
+      card.release unless @network_card
     end
   end
 
@@ -137,10 +168,6 @@ module Usb
   # the boot keyboards and mice among the device's interfaces
   def self.attach_input(device)
     interfaces = device.interfaces.select { |interface| interface.boot_keyboard? || interface.boot_mouse? }
-    if interfaces.empty?
-      Serial.log "usb: #{device.description}: class #{device.device_class}, not used"
-      return
-    end
     pipes = interfaces.map { |interface| UsbPipe.new(device, interface) }
     unless pipes.all?(&:allocated?) && device.configured?(pipes.map(&:endpoint), 0, 0)
       Serial.log "usb: #{device.description}: the device could not be configured"
@@ -183,5 +210,9 @@ module Usb
     @keyboards.select! { |usb_keyboard| usb_keyboard.pipe.device.ready }
     @mice.select! { |usb_mouse| usb_mouse.pipe.device.ready }
     @hubs.select! { |hub| hub.device.ready }
+    return if @network_card.nil? || @network_card.device.ready
+
+    @network_card.release
+    @network_card = nil
   end
 end

@@ -29,6 +29,7 @@ At the `irb` prompt, `fetch("http://wttr.in/Tokyo?format=3")` returns the text o
 | `lib/rtl8139.rb` | The driver of the Realtek RTL8139 card, QEMU's for RubyOS. It is polled; it uses no interrupt |
 | `lib/e1000.rb` | The driver of Intel's gigabit cards, from the 82540EM (e1000, VirtualBox's "Intel PRO/1000 MT Desktop") to the 82574L, 82576, I210/I211 and the I217/I218/I219 in Intel chipsets: rings of descriptors in memory, polled too. See [the cards](#the-cards) |
 | `lib/rtl8169.rb` | The driver of the Realtek RTL8111/RTL8168, the card on most desktop boards. Untested |
+| `lib/usb/usb_network.rb`, `usb_ncm.rb`, `usb_rndis.rb` | The drivers of USB network adapters, also for Wi-Fi ([WIFI.md](WIFI.md)) |
 | `lib/hw.rb` (`PCI`) | Finds PCI devices on every bus, including those behind the bridges of PCI Express ports, where a real PC puts its network card |
 | `lib/net/network.rb` | Ethernet, ARP, IPv4, ICMP and UDP, and the `net` task that polls the card |
 | `lib/net/tcp.rb` | A TCP connection from RubyOS to a server: handshake, data in order, resending, closing |
@@ -120,6 +121,8 @@ What it does not do:
 
 ## The cards
 
+A USB network adapter is used before all of these while it is plugged in ([WIFI.md](WIFI.md)).
+
 `NetworkCard.find` takes the RTL8139 if there is one, then an Intel card, then a Realtek
 RTL8111/8168. Every card is found on any PCI bus. `ifconfig` in the Terminal names the card.
 
@@ -155,7 +158,7 @@ What the untested ones rely on, and why it is believed to be right:
   pretend card and a pretend PCI bus on the host (`ruby test/network_cards_test.rb`).
 - Intel I225 and I226 (2.5 gigabit) are not taken: Linux has a separate driver for them (`igc`)
   and their registers and descriptors have not been checked closely enough to share this one.
-- Wi-Fi is out of reach.
+- Built-in Wi-Fi is out of reach. A USB adapter that does the Wi-Fi itself works: see [WIFI.md](WIFI.md).
 
 None of them can hold up the boot: every wait for a card has a time limit (each at most 0.2
 seconds), a card whose registers read all ones (gone, or asleep) is left alone, and only devices
