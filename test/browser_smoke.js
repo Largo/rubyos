@@ -2,7 +2,8 @@
 //   node test/browser_smoke.js SITE   (SITE: what wasm/build.sh or web/assemble.sh made)
 // The desktop has to come up, the network has to get its address from the
 // page, Paint's fill tool has to fill and return, the Ruby prompt has to
-// answer, and a file has to survive a reload. What happens inside is read from
+// answer, an https address has to be fetched (from an answer made up here), and
+// a file has to survive a reload. What happens inside is read from
 // the kernel's log, which the page shows: Serial.log writes there.
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -64,6 +65,26 @@ async function logged(page, text) {
   console.log(`ok: ${text}`);
 }
 
+// the answer to a DNS question: the name has the address 192.0.2.1
+function dnsAnswer(question) {
+  const answer = Buffer.concat([question, Buffer.from([0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1])]);
+  answer[2] |= 0x80;
+  answer[7] = 1; // one record
+  return answer;
+}
+
+// The servers are made up here, so that the test needs no network. The page
+// has to ask for exactly the address that RubyOS was given.
+async function fetchOverHttps(page) {
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  await page.route('https://cloudflare-dns.com/**', (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers })
+    : route.fulfill({ headers, contentType: 'application/dns-message', body: dnsAnswer(route.request().postDataBuffer()) })));
+  await page.route('https://secure.test/page?n=1', (route) => route.fulfill({ headers, body: 'forty-two' }));
+  await page.keyboard.type('Serial.log("https says " + fetch("https://secure.test/page?n=1"))\n', { delay: 20 });
+  await logged(page, 'https says forty-two');
+}
+
 async function run() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1340, height: 900 } });
@@ -77,6 +98,7 @@ async function run() {
   await openPrompt(page);
   await page.keyboard.type('Serial.log("six times seven is #{6 * 7}")\n', { delay: 20 });
   await logged(page, 'six times seven is 42');
+  await fetchOverHttps(page);
   await page.keyboard.type('files["smoke.txt"] = "kept"\n', { delay: 20 });
   await page.waitForTimeout(2000); // the disk task writes it, the page stores the disk
 

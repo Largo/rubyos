@@ -34,11 +34,12 @@ At the `irb` prompt, `fetch("http://wttr.in/Tokyo?format=3")` returns the text o
 | `lib/net/tcp.rb` | A TCP connection from RubyOS to a server: handshake, data in order, resending, closing |
 | `lib/net/dhcp.rb` | Asks for an address, the gateway and the DNS server |
 | `lib/net/dns.rb` | Looks up the address of a name |
-| `lib/net/ping.rb`, `lib/net/ntp.rb`, `lib/net/http.rb` | Ping, the time from a time server, an HTTP GET (redirects and chunked answers included) |
+| `lib/net/ping.rb`, `lib/net/ntp.rb`, `lib/net/http.rb` | Ping, the time from a time server, an HTTP or HTTPS GET (redirects and chunked answers included) |
+| `lib/net/tls.rb` | TLS over a TCP connection: [HTTPS.md](HTTPS.md) |
 | `lib/net/operation.rb` | What these have in common |
 | `apps/terminal_network.rb`, `apps/weather*.rb` | The Terminal's commands and the Weather app |
 | `lib/net/capture.rb` | The tap: the newest 256 frames, kept only while somebody watches; the filter |
-| `lib/net/dissect.rb`, `lib/net/dissect_detail.rb` | Read a frame: its protocol and a line in words; every header, and the bytes |
+| `lib/net/dissect.rb`, `lib/net/dissect_tls.rb`, `lib/net/dissect_detail.rb` | Read a frame: its protocol and a line in words; every header, and the bytes |
 | `apps/wire.rb`, `apps/terminal_capture.rb` | The Wire app and the Terminal's `tcpdump` |
 
 Nothing waits: something that takes a while is a `NetOperation`, which gets a `step` whenever
@@ -69,12 +70,12 @@ in words. Open it, then start Weather or press **F6** (one ping to the gateway):
 ```
 
 A click on a frame (or ↑ ↓) shows it in the lower half: the Ethernet, ARP, IPv4, ICMP, UDP and TCP
-headers field by field, DHCP, DNS, NTP and the first lines of HTTP in words, whether each checksum
+headers field by field, DHCP, DNS, NTP and the first lines of HTTP in words, of TLS what can be read without the keys (the hello names the server), whether each checksum
 is correct (Wire adds it up again), and all the bytes in hexadecimal.
 
 | Key | |
 |-----|---|
-| typing | the filter: `arp ip icmp udp tcp dhcp dns ntp http`, a port (`80` or `port 80`), an address (`10.0.2.2`), `in`, `out`; several words must all fit (`dns in`). The chips under the field type one for you |
+| typing | the filter: `arp ip icmp udp tcp dhcp dns ntp http tls`, a port (`80` or `port 80`), an address (`10.0.2.2`), `in`, `out`; several words must all fit (`dns in`). The chips under the field type one for you |
 | ↑ ↓ PgUp PgDn Home | choose a frame |
 | End, Esc | let go of the frame and follow the newest again; Esc once more empties the filter |
 | Ctrl+↑ Ctrl+↓, the wheel | scroll the lower half |
@@ -185,7 +186,7 @@ A web page cannot put Ethernet frames on a network. So the WebAssembly port has 
 | ARP, DHCP, a ping of 10.0.2.2 or 10.0.2.3 | answers it |
 | A DNS question | passes it, as it is, to a DNS-over-HTTPS server (Cloudflare) and returns the answer |
 | An NTP question | answers with the clock of your computer, whichever server was asked |
-| A TCP connection to port 80 | ends the connection itself: it reads the HTTP request, makes it again with `fetch` over HTTPS, and sends the answer back down the connection |
+| A TCP connection to port 80 or 443 | ends the connection itself: it reads the HTTP request, makes it again with `fetch` over HTTPS, and sends the answer back down the connection |
 | Anything else | no answer, or a reset for other TCP ports |
 
 So in the browser the Ruby stack does all of its work (the page sees real ARP, DHCP, DNS and
@@ -201,8 +202,8 @@ The page in the emulator (`pc.html`) has no network card.
 
 ## Limits
 
-- No TLS, so no HTTPS: `curl https://...` says so. (In the browser the page's `fetch` uses
-  HTTPS, but RubyOS itself speaks plain HTTP to the router.)
+- In the browser RubyOS itself speaks plain HTTP to the router, also for `https://` addresses; the
+  page's `fetch` makes the HTTPS connection ([HTTPS.md](HTTPS.md)). On the PC RubyOS speaks TLS itself.
 - IPv4 only. No fragments, no IP options, no TCP window scaling or selective acknowledgement.
   RubyOS opens connections; it does not accept any, so it cannot be a server yet.
 - An HTTP answer is held in memory whole. Text arrives as UTF-8; the fonts draw `?` for

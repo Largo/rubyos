@@ -221,3 +221,19 @@ long hw_stat(long what) {
 long hw_rdmsr(long msr) { (void)msr; return 0; }
 void hw_wrmsr(long msr, long value) { (void)msr; (void)value; }
 long hw_multiboot(void) { return 0; }
+
+/* No TLS here (tls/ is for the PC): the page makes the HTTPS connections (web/net.js),
+   and hw_tls_state says so. The rest is never called. */
+long hw_tls_state(void) { return -1; }
+void hw_tls_clock(long seconds) { (void)seconds; }
+long hw_tls_open(const char *host) { (void)host; return 0; }
+void hw_tls_arrived(long session, long byte) { (void)session; (void)byte; }
+long hw_tls_to_send(long session) { (void)session; return -1; }
+void hw_tls_server_closed(long session) { (void)session; }
+void hw_tls_write(long session, long byte) { (void)session; (void)byte; }
+long hw_tls_read(long session) { (void)session; return -1; }
+long hw_tls_step(long session) { (void)session; return 3; }
+const char *hw_tls_error(long session) { (void)session; return ""; }
+const char *hw_tls_about(long session) { (void)session; return ""; }
+void hw_tls_goodbye(long session) { (void)session; }
+void hw_tls_free(long session) { (void)session; }

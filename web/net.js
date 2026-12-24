@@ -8,10 +8,12 @@
 // - A DNS question is passed on, as it is, to a DNS-over-HTTPS server, and
 //   the server's answer goes back as it came.
 // - An NTP question is answered from this computer's clock.
-// - A TCP connection to port 80 ends here: the HTTP request in it is made
-//   again with fetch, over HTTPS, and the answer goes back down the
-//   connection. So RubyOS reaches the servers that let other sites' pages
-//   read them (CORS), and no others.
+// - A TCP connection to port 80 or 443 ends here: the HTTP request in it is
+//   made again with fetch, always over HTTPS, and the answer goes back down
+//   the connection. So RubyOS reaches the servers that let other sites' pages
+//   read them (CORS), and no others. TLS is the browser's: a page cannot open
+//   a TCP connection for RubyOS to speak TLS over, so RubyOS sends its request
+//   to port 443 as it is (lib/net/http.rb), and it leaves the computer encrypted.
 
 // the cells, in 32-bit words (wasm/net.c)
 const TO_PAGE = 0;
@@ -209,6 +211,7 @@ const SYN = 0x02;
 const RST = 0x04;
 const PUSH = 0x08;
 const ACK = 0x10;
+const WEB_PORTS = [80, 443];
 const SEGMENT_BYTES = 1460;
 const IN_FLIGHT_SEGMENTS = 8;
 const connections = new Map();
@@ -275,7 +278,7 @@ function openConnection(key, packet, segment) {
     sendNext: Math.floor(Math.random() * 0x100000000) >>> 0, receiveNext: (segment.sequence + 1) >>> 0,
     request: [], answer: null, sent: 0, confirmed: 0, answerStart: 0, finished: false, fetching: false,
   };
-  if (segment.destinationPort !== 80) { // nothing listens there
+  if (!WEB_PORTS.includes(segment.destinationPort)) { // nothing listens there
     connection.sendNext = 0;
     sendSegment(connection, RST | ACK);
     return;

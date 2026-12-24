@@ -15,6 +15,7 @@ static inline void out8(uint16_t p, u8 v){ __asm__ volatile("outb %0,%1"::"a"(v)
 static inline u8 in8(uint16_t p){ u8 v; __asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
 static inline void wrmsr(u32 m, u64 v){ __asm__ volatile("wrmsr"::"c"(m),"a"((u32)v),"d"((u32)(v>>32))); }
 static inline u64 rdmsr(u32 m){ u32 lo, hi; __asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(m)); return ((u64)hi<<32)|lo; }
+static inline u64 cycles(void){ u32 lo, hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); return ((u64)hi<<32)|lo; }
 static void serial(char c){ while(!(in8(0x3FD)&0x20)); out8(0x3F8,c); }
 static void say(const char*s){ while(*s) serial(*s++); }
 static void hex(u64 v){ for(int i=60;i>=0;i-=4) serial("0123456789abcdef"[(v>>i)&15]); }
@@ -90,6 +91,21 @@ __attribute__((interrupt)) static void on_fault(volatile struct iframe *f, u64 e
 __attribute__((interrupt)) static void on_gp(struct iframe *f, u64 err){ say("\nPANIC: #GP rip "); hex(f->ip); say("\n"); halt(); }
 __attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #UD rip "); hex(f->ip); say("\n"); halt(); }
 
+/* ---- randomness for the keys of HTTPS (tls/random.c): the moments at which interrupts arrive ---- */
+/* A moment counts only if its distance to the last one, how much that distance
+   changed, and how much this change changed are all other than 0: a clock that
+   ticks evenly, seen without any delay, brings nothing. */
+static volatile u64 moments[16]; static volatile u32 moment_at, moments_counted;
+static void notice_moment(void){
+  static u64 last, last_step, last_change;
+  u64 now=cycles(), step=now-last, change=step-last_step, third=change-last_change;
+  last=now; last_step=step; last_change=change;
+  u32 i=moment_at++&15; moments[i]=((moments[i]<<7)|(moments[i]>>57))^now;
+  if (step && change && third) moments_counted++;
+}
+int counted_moments(void){ return moments_counted; }
+void take_moments(u64 words[16]){ for (int i=0;i<16;i++) words[i]=moments[i]; }
+
 /* ---- interrupts: only record the event; Ruby handles it ---- */
 static volatile u64 ticks; static volatile u8 keys[256]; static volatile u8 kr, kw;
 static volatile u8 mice[256]; static volatile u8 mr, mw;
@@ -97,7 +113,7 @@ static volatile u8 mice[256]; static volatile u8 mr, mw;
    block runs at the interpreter's next safe point, where it can stop a program (Scheduler#stop_requested?)
    or take the CPU from it (Scheduler#preempt) */
 static void (*alarm_handler)(int);
-static void tick(void){ ++ticks; if (alarm_handler) alarm_handler(14); }
+static void tick(void){ ++ticks; notice_moment(); if (alarm_handler) alarm_handler(14); }
 /* the PIT through the PIC (IRQ 0), or the local APIC's own timer (lib/timer.rb picks one) */
 __attribute__((interrupt)) static void on_timer(struct iframe *f){ tick(); out8(0x20,0x20); }
 __attribute__((interrupt)) static void on_apic_timer(struct iframe *f){
@@ -107,8 +123,8 @@ __attribute__((interrupt)) static void on_apic_timer(struct iframe *f){
 /* spurious interrupts (the APIC's, the PICs' IRQ 7 and 15) get no end of interrupt, except the master's for the slave */
 __attribute__((interrupt)) static void on_spurious(struct iframe *f){}
 __attribute__((interrupt)) static void on_spurious_slave(struct iframe *f){ out8(0x20,0x20); }
-__attribute__((interrupt)) static void on_key(struct iframe *f){ keys[kw++]=in8(0x60); out8(0x20,0x20); }
-__attribute__((interrupt)) static void on_mouse(struct iframe *f){ mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_key(struct iframe *f){ notice_moment(); keys[kw++]=in8(0x60); out8(0x20,0x20); }
+__attribute__((interrupt)) static void on_mouse(struct iframe *f){ notice_moment(); mice[mw++]=in8(0x60); out8(0xA0,0x20); out8(0x20,0x20); }
 
 static struct { uint16_t lo,sel; u8 ist,type; uint16_t mid; u32 hi,z; } __attribute__((packed)) idt[256];
 static void gate(int n, void *h, int ist){ u64 a=(u64)h; idt[n].lo=a; idt[n].sel=8; idt[n].ist=ist; idt[n].type=0x8E; idt[n].mid=a>>16; idt[n].hi=a>>32; }
@@ -206,6 +222,17 @@ static void read_boot_info(u32 *mbi){
   unreach();
 }
 
+/* 16 bytes for the C library (its guards against overwritten memory): from the
+   processor's generator if it has one, else no more than hard to foretell.
+   Keys never come from these; they have tls/random.c. */
+static void boot_random(u64 out[2]){
+  u32 a=1, b, c=0, d; __asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));
+  for (int i=0;i<2;i++){
+    u64 r=0; if (c&(1u<<30)) __asm__ volatile("rdrand %0":"=r"(r)::"cc");
+    out8(0x70,0); out[i]=(r^cycles()^in8(0x71))*0x9E3779B97F4A7C15UL;
+  }
+}
+
 void kmain(u32 *mbi){
   out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
   say("kernel: boot info at "); hex((u64)mbi); say("\n");
@@ -220,7 +247,7 @@ void kmain(u32 *mbi){
   __asm__ volatile("lidt %0"::"m"(idtr));
   wrmsr(0xC0000081,(0x08UL<<32)); wrmsr(0xC0000082,(u64)syscall_entry); wrmsr(0xC0000084,0x700);
   /* what execve would have put on the stack */
-  static struct { u32 type,flags; u64 off,va,pa,fsz,msz,al; } ph; static u8 rnd[16]="rubyos-not-rand";
+  static struct { u32 type,flags; u64 off,va,pa,fsz,msz,al; } ph; static u64 rnd[2]; boot_random(rnd);
   ph.type=7; ph.va=(u64)__tdata_start; ph.fsz=__tdata_end-__tdata_start; ph.msz=__tbss_end-__tdata_start; ph.al=64;
   extern char main_stack_top[]; u64 top=(u64)main_stack_top; __asm__("":"+r"(top));
   u64 *s=(u64*)top-24; int i=0;

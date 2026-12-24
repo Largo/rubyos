@@ -77,16 +77,16 @@ class PacketCapture
 end
 
 # What the user asked to see: words that must all fit a frame.
-#   arp ip icmp udp tcp dhcp dns ntp http   the protocol (tcp includes http, udp includes dns...)
+#   arp ip icmp udp tcp dhcp dns ntp http tls   the protocol (tcp includes http, udp includes dns...)
 #   port 80, or just 80                     a UDP or TCP port, on either side
 #   10.0.2.2                                an address, on either side
 #   in, out                                 the direction
 class PacketFilter
-  PROTOCOLS = %w[arp ip icmp udp tcp dhcp dns ntp http].freeze
+  PROTOCOLS = %w[arp ip icmp udp tcp dhcp dns ntp http tls].freeze
   UDP_FAMILY = %w[UDP DHCP DNS NTP].freeze
-  TCP_FAMILY = %w[TCP HTTP].freeze
+  TCP_FAMILY = %w[TCP HTTP TLS].freeze
   FILLER = %w[port host and].freeze
-  WORDS = 'arp ip icmp udp tcp dhcp dns ntp http, in, out, a port, an address'.freeze
+  WORDS = 'arp ip icmp udp tcp dhcp dns ntp http tls, in, out, a port, an address'.freeze
   ANY = 0
   INCOMING = 1
   OUTGOING = 2
@@ -146,7 +146,7 @@ module ProtocolColor
     when 'DHCP' then Theme::ORANGE
     when 'DNS' then Theme::BLUE
     when 'ICMP' then Theme::GREEN
-    when 'HTTP' then Theme::ACCENT2
+    when 'HTTP', 'TLS' then Theme::ACCENT2
     when 'TCP', 'UDP', 'NTP' then Theme::TEXT
     else Theme::DIM
     end

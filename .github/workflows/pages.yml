@@ -35,6 +35,7 @@ jobs:
       - run: ruby test/disk_test.rb
       - run: ruby test/network_cards_test.rb
       - run: ruby test/timer_test.rb
+      - run: ruby test/capture_test.rb
 
   build:
     runs-on: ubuntu-24.04
@@ -47,9 +48,12 @@ jobs:
       - name: Cache Spinel and Fluxpinel
         uses: actions/cache@v4
         with:
-          path: vendor/spinel
+          path: |
+            vendor/spinel
+            vendor/mbedtls
           key: spinel-${{ hashFiles('setup.sh', 'patches/**') }}
       - run: ./setup.sh
+      - run: ruby test/tls_test.rb
       - run: ./build.sh
       - run: tools/make-iso.sh
       - uses: mymindstorm/setup-emsdk@v14

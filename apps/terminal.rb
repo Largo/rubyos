@@ -57,7 +57,7 @@ class Terminal < App
     'ifconfig' => ['', 'the network card and its addresses'],
     'ping' => ['HOST', 'ask a host four times whether it is there (Ctrl+C stops)'],
     'host' => ['NAME', 'look up the address of a name'],
-    'curl' => ['URL', 'fetch a web address over HTTP and print it'],
+    'curl' => ['[-v] URL', 'fetch a web address over HTTP or HTTPS and print it (-v: and how it was secured)'],
     'weather' => ['PLACE', 'the weather there, from wttr.in'],
     'ntp' => ['', 'ask a time server for the time'],
     'tcpdump' => ['[FILTER]', 'print every network frame as it passes: tcpdump dns (again, or Ctrl+C, stops)'],
@@ -101,6 +101,7 @@ class Terminal < App
     @operation = nil # the network operation whose messages are printed as they come
     @request = nil # the same, when it is an HTTP request whose answer is printed at the end
     @weather = false # that request asks wttr.in
+    @verbose = false # curl -v: print how the request was secured too
     @printed_messages = 0
     @program = nil # the Ruby that runs for this window (run FILE, an irb line), a task of its own
     @irb_line = nil # the same, when it is an irb line

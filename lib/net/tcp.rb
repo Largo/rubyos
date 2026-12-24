@@ -60,6 +60,12 @@ class TcpConnection
   # the other side has sent everything it had and closed its direction
   def remote_finished? = @remote_finished
 
+  # did it end where an attacker could have cut it off? TCP alone cannot tell (TlsConnection can)
+  def cut_off? = false
+
+  # TLS version, cipher and certificate, on a connection that has them
+  def about = ''
+
   # nothing more will happen on it: the network forgets it
   def gone? = failed? || (@fin_confirmed && @remote_finished)
 
