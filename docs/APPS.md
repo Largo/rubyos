@@ -125,7 +125,7 @@ What users expect of every app:
   access memory by address. Every wait on hardware needs a limit in `HW.hw_ticks` (100 a second), and
   a missing device reads all ones.
 - The network ([NETWORK.md](NETWORK.md)): `RubyOS.net.up?`, `RubyOS.net.start(HttpRequest.new(RubyOS.net, url))`,
-  then `done?`, `failed?`, `error`, `status` and `body` in `tick`. Plain HTTP only.
+  then `done?`, `failed?`, `error`, `status` and `body` in `tick`. The address may be `http://` or `https://` ([HTTPS.md](HTTPS.md)).
   `RubyOS.net.capture` is the packet tap that Wire and `tcpdump` read: `watch`, `after(number)`, `unwatch`.
 - `Fluxpinel.eval(source)` runs Ruby source in the interpreter and returns the
   value; an error in it raises in the caller (rescue `StandardError`). Set

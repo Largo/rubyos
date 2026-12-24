@@ -29,6 +29,7 @@ require_relative '../lib/net/dns'
 require_relative '../lib/net/ntp'
 require_relative '../lib/net/capture'
 require_relative '../lib/net/dissect'
+require_relative '../lib/net/dissect_tls'
 require_relative '../lib/net/dissect_detail'
 
 class CableCard
@@ -204,6 +205,32 @@ class CaptureTest < Minitest::Test
     assert_includes lines, 'HTTP      GET /Tokyo HTTP/1.1'
     assert_includes lines, '          Host: wttr.in'
     assert_equal 'carries data', lines.find { |line| line.include?('carries') }.strip
+  end
+
+  # the start of a client's hello: version, 32 random bytes, no session, one cipher, no compression, the name
+  def client_hello(host)
+    name = [0, 0, 0, host.size + 5, 0, host.size + 3, 0, 0, host.size] + host.bytes
+    body = [3, 3] + ([7] * 32) + [0, 0, 2, 0x13, 0x01, 1, 0, 0, name.size] + name
+    [22, 3, 1, 0, body.size + 4, 1, 0, 0, body.size] + body
+  end
+
+  def test_tls
+    configure
+    @capture.watch
+    connection = @net.connect(IPv4.parse('5.9.243.187'), 443)
+    router_answers_arp(ROUTER)
+    push = TcpConnection::ACK | TcpConnection::PUSH
+    @net.send_tcp(connection, 1, push, [], client_hello('wttr.in'))
+    @net.send_tcp(connection, 2, push, [], [23, 3, 3, 0, 4, 1, 2, 3, 4])
+    @net.send_tcp(connection, 3, push, [], client_hello('wttr.in')[0, 60]) # cut in the middle
+    hello = described(4)
+    assert_equal ['TLS', "#{connection.local_port} → 443  Hello: I would like to speak with wttr.in"],
+                 [hello.protocol, hello.summary]
+    assert_includes PacketDetail.lines(hello), 'TLS       Hello: I would like to speak with wttr.in'
+    assert_equal "#{connection.local_port} → 443  encrypted, 4 bytes", described(5).summary
+    assert_equal 'TLS', described(6).protocol
+    assert PacketFilter.new('tls').matches?(hello)
+    refute PacketFilter.new('http').matches?(hello)
   end
 
   def test_ping

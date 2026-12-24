@@ -45,6 +45,7 @@ eval $CC $OPT -std=gnu11 -DSP_ONE_STRING -DSP_INT_OVERFLOW_MODE_RAISE -DFX_FFI=0
   "$(cat "$FX/build/off.flags")" -c "$FX/src/main.c" -o "$B/ruby.o"
 
 $CC -O2 -fno-pie -fno-stack-protector -fcf-protection=none -mgeneral-regs-only -fno-tree-loop-distribute-patterns -c kernel.c -o "$B/kernel.o"
+tls/build.sh "$B/tls.a" "$CC -fno-pie" $RUBYOS_ROOTS # HTTPS; RUBYOS_ROOTS: other root certificates, for tests
 $CC -c boot.S -o "$B/boot.o"
 # X-ray's data: the signatures, the C and the size of each function, as one more object
 wait $XRAY_PASSES || { cat "$B/xray.log"; exit 1; }
@@ -52,6 +53,6 @@ nm -S "$B/ruby.o" > "$B/xray_sizes.txt"
 ruby tools/xray.rb x86-64 "$B/kernel_rb.c" "$B/xray_symbols.json" "$B/xray.rbs" "$B/xray_sizes.txt" "$B/xray_data.c"
 $CC -O2 -fno-pie -c "$B/xray_data.c" -o "$B/xray.o"
 $CC -static -no-pie -Wl,-T,kernel.ld -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
-  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/xray.o" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
+  "$B/boot.o" "$B/kernel.o" "$B/ruby.o" "$B/xray.o" "$B/tls.a" "$B/rt.a" -lm -s -o "$B/rubyos64.elf"
 objcopy -O elf32-i386 "$B/rubyos64.elf" "$B/rubyos.elf" # QEMU's -kernel wants a 32-bit container
 ls -l "$B/rubyos.elf"

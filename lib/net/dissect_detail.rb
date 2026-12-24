@@ -224,6 +224,7 @@ module PacketDetail
     add_tcp_options(lines, bytes, at + 20, at + PacketDissector.tcp_header(bytes))
     lines << more(checksum_text(bytes, at + 16, pseudo_header(bytes)))
     add_http(lines, bytes) if PacketDissector.http?(bytes)
+    add_tls(lines, bytes) if TlsDissector.tls?(bytes)
   end
 
   # what the flags say, in words
@@ -257,6 +258,12 @@ module PacketDetail
     when 8 then 'time stamps'
     else "kind #{bytes[offset]}, #{length} bytes"
     end
+  end
+
+  def self.add_tls(lines, bytes)
+    at = PacketDissector.payload_start(bytes)
+    lines << row('TLS', TlsDissector.summary(bytes))
+    lines << more("record of kind #{bytes[at]}, #{NetBytes.u16(bytes, at + 3)} bytes")
   end
 
   # the first line and the header lines, up to the empty line

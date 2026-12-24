@@ -101,7 +101,7 @@ module PacketDissector
     return 'Ethernet' unless ip?(bytes)
     return 'ICMP' if icmp?(bytes)
     return udp_protocol(bytes) if udp?(bytes)
-    return http?(bytes) ? 'HTTP' : 'TCP' if tcp?(bytes)
+    return tcp_protocol(bytes) if tcp?(bytes)
 
     'IPv4'
   end
@@ -113,6 +113,12 @@ module PacketDissector
     return 'NTP' if size >= NTP_BYTES && port?(bytes, NTP_PORT)
 
     'UDP'
+  end
+
+  def self.tcp_protocol(bytes)
+    return 'HTTP' if http?(bytes)
+
+    TlsDissector.tls?(bytes) ? 'TLS' : 'TCP'
   end
 
   # does the TCP data start like an HTTP request or answer?
@@ -146,6 +152,7 @@ module PacketDissector
     when 'UDP' then "port #{ports(bytes)}, #{payload_bytes(bytes)} bytes"
     when 'TCP' then tcp_summary(bytes)
     when 'HTTP' then "#{ports(bytes)}  #{first_line(bytes, payload_start(bytes), ip_end(bytes))}"
+    when 'TLS' then "#{ports(bytes)}  #{TlsDissector.summary(bytes)}"
     when 'IPv4' then ip_summary(bytes)
     else bytes.size < ETHERNET ? 'too short to be a frame' : format('type 0x%04x', ether_type(bytes))
     end

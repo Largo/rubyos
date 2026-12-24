@@ -22,7 +22,7 @@ class Wire < App
   BUTTONS = %w[Pause Ping Clear].freeze # from the right edge inwards, the last is dropped first
   BUTTON_W = 68
   SMALLEST_FIELD = 110
-  CHIPS = %w[All ARP DHCP DNS ICMP TCP HTTP].freeze
+  CHIPS = %w[All ARP DHCP DNS ICMP TCP HTTP TLS].freeze
   LIST_SHARE = 45 # percent of the room below the bars, when the detail is shown too
   ROOM_FOR_CHIPS = 250 # window heights below which a part is dropped
   ROOM_FOR_DETAIL = 230

@@ -163,8 +163,8 @@ The ratio depends on the scene and on the machine, which is the point of measuri
 
 ## What is Ruby and what isn't
 
-About 22,000 lines of Ruby, plus generated font data. Under them are about 280 lines of C and assembly
-on the PC (`kernel.c`, `boot.S`). The browser version has about 760 lines of C (`wasm/`) and 1,300 of
+About 22,000 lines of Ruby, plus generated font data. Under them are about 400 lines of C and assembly
+on the PC (`kernel.c`, `boot.S`), and 400 more for HTTPS (`tls/`) with the library Mbed TLS. The browser version has about 760 lines of C (`wasm/`) and 1,300 of
 JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, network card.
 
 | Files | What they do |
@@ -180,6 +180,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/timer.rb`, `lib/acpi.rb`, `lib/rtc.rb` | The timer: the processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock (found through the ACPI tables), with the old PIT as the fallback; `timer=pit`, `timer=pmtimer`, `timer=hpet` or `timer=rtc` on the kernel's command line picks one. The CMOS clock in BCD or binary, 12 or 24 hours |
 | `lib/rtl8139.rb`, `lib/e1000.rb`, `lib/rtl8169.rb`, `lib/net/` | Network card drivers; Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, NTP and HTTP ([docs/NETWORK.md](docs/NETWORK.md)) |
+| `lib/net/tls.rb`, `tls/` | HTTPS: the connection in Ruby, and on the PC the C between it and Mbed TLS, the randomness and the root certificates ([docs/HTTPS.md](docs/HTTPS.md)) |
 | `lib/disk.rb`, `lib/ata.rb`, `lib/ahci.rb`, `lib/nvme.rb`, `lib/rubyfs.rb`, `lib/files.rb` | Disk drivers (IDE, SATA, NVMe) and the choice of disk, the on-disk format, and the files ([docs/DISK.md](docs/DISK.md)) |
 | `lib/live.rb`, `apps/installed_apps.rb`, `apps/live_examples.rb` | Live apps and sketches: the bridge between a compiled window and an interpreted app, the apps the user installed, the two examples |
 | `lib/xray_data.rb`, `lib/xray_pack.rb`, `tools/xray*` | What the build knows about the compiled kernel, for the X-ray app ([docs/XRAY.md](docs/XRAY.md)) |
@@ -234,7 +235,7 @@ That is what the project's CI builds with, on Ubuntu 24.04. Other distributions 
 under other package names (`musl` on Arch, `musl-gcc` on Fedora); they have not been tried.
 
 ```sh
-./setup.sh    # once: fetches and builds Spinel and Fluxpinel at a fixed commit in vendor/
+./setup.sh    # once: fetches and builds Spinel and Fluxpinel at a fixed commit in vendor/, and fetches Mbed TLS
 ./build.sh
 ./run.sh
 ```
@@ -356,7 +357,7 @@ desktop shrinks to that.
 | Screen | The framebuffer the firmware (UEFI GOP or VESA BIOS) set up, 32 bits a pixel | No graphics card driver: the resolution is the firmware's, and without a framebuffer the screen stays dark |
 | Keyboard, mouse | PS/2; USB keyboards and mice on an xHCI controller, also behind USB 2 and USB 1.1 hubs | EHCI/OHCI-only PCs (before about 2012), touchpads on I2C, keyboards outside the boot protocol; US layout only |
 | Disk | IDE, SATA (AHCI) and NVMe | Intel RST/RAID or VMD mode hides the disks: set the firmware to AHCI |
-| Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); wired, plain HTTP | Wi-Fi, Intel I225/I226, Realtek RTL8125 |
+| Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); wired, HTTP and HTTPS | Wi-Fi, Intel I225/I226, Realtek RTL8125 |
 | Sound | AC97, Intel HD Audio (analog outputs) | Controllers that need a DSP (many laptops since 2015), speaker amplifiers on a codec GPIO |
 | Timer | The processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock; the old PIT where it has none | |
 | Memory | Up to 1 GB is used, from the firmware's memory map | |
@@ -509,9 +510,10 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
   Without a disk, files are lost on reboot. In the browser the disk is kept in that browser's storage
   for the page: another browser, a private window or cleared site data starts with a blank one, and
   two tabs open at once overwrite each other's disk. More in [docs/DISK.md](docs/DISK.md).
-- The network speaks plain HTTP only: there is no TLS, so no HTTPS. It is IPv4 only, opens
+- HTTPS does not notice revoked certificates, and needs the hardware clock to be right
+  ([docs/HTTPS.md](docs/HTTPS.md)). The network is IPv4 only, opens
   connections but accepts none, and its cards (RTL8139, Intel e1000/e1000e/igb) were only tried in QEMU and VirtualBox; the Intel I21x and Realtek RTL8111 drivers are untested. In the browser
-  the page makes the HTTP requests for RubyOS, so only servers that allow other sites' pages to read
+  the page makes the HTTP and HTTPS requests for RubyOS, so only servers that allow other sites' pages to read
   them (CORS) answer, and `ntp` gets the time of your own computer. Wire and `tcpdump` see only the
   frames that pass while they are open (the newest 256), and in the browser those are the frames
   between RubyOS and the page, not what leaves your computer. More in
@@ -555,3 +557,5 @@ pages together (`web/assemble.sh`), boots the WebAssembly port in a headless bro
 ## License
 
 MIT. The DejaVu fonts in `lib/font_data.rb` are under their own license, in `fonts/LICENSE-DejaVu`.
+The PC kernel contains Mbed TLS (Apache License 2.0, in `tls/LICENSE-MbedTLS`) and Mozilla's root certificates
+(`tls/roots.pem`, Mozilla Public License 2.0).
