@@ -1,5 +1,5 @@
 /* The part that cannot be Ruby: what must exist before Ruby's runtime can
-   allocate memory (paging, faults, the ~20 syscalls musl makes). */
+   allocate memory (paging, memory protection, faults, the ~20 syscalls musl makes). */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -8,7 +8,7 @@
 typedef uint64_t u64; typedef uint32_t u32; typedef uint8_t u8;
 #define PAGE 4096UL
 #define VBASE 0x10000000000UL
-extern u64 pml4[], gdt[]; extern char _end[], __tdata_start[], __tdata_end[], __tbss_end[];
+extern u64 pml4[], gdt[]; extern char _end[], __text_start[], __text_end[], __rodata_end[], __tdata_start[], __tdata_end[], __tbss_end[];
 void syscall_entry(void); void enter_user(void *);
 
 static inline void out8(uint16_t p, u8 v){ __asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
@@ -39,13 +39,17 @@ static u64 frame(void){
 /* the entry for va at the level of shift: 12 = its page, 21 = its page table;
    0 where a large page (device memory, hw_map) covers va, which has no table below */
 #define LARGE 0x80UL
+#define WRITABLE 3UL                      /* present, writable; without the 2: read-only */
+#define READ_ONLY 1UL
+#define ADDRESS(e) ((e)&0xFFFFFFFFFF000UL) /* what an entry points to, without its flags */
+static u64 no_execute;                    /* an entry's NX bit; 0 on a CPU without it (protect_kernel) */
 static u64 *entry(u64 va, int shift, int make){
   u64 *t = pml4;
   for (int s=39; s>shift; s-=9){
     u64 *e=&t[(va>>s)&511];
     if (!(*e&1)) { if(!make) return 0; *e = frame()|3; }
     if (*e&LARGE) return 0;
-    t=(u64*)(*e & ~0xFFFUL);
+    t=(u64*)ADDRESS(*e);
   }
   return &t[(va>>shift)&511];
 }
@@ -56,10 +60,10 @@ static void release(u64 va, u64 len){
   for (u64 a=va,e=va+len; a<e; ){
     u64 next=(a|0x1FFFFF)+1, *pd=entry(a,21,0);
     if (!pd || !(*pd&1) || (*pd&LARGE)) { a=next; continue; }
-    u64 *t=(u64*)(*pd&~0xFFFUL), first=a; int used=0;
+    u64 *t=(u64*)ADDRESS(*pd), first=a; int used=0;
     for (; a<e && a<next; a+=PAGE){
       u64 *p=&t[(a>>12)&511], old=*p; *p=0;
-      if (old&1){ __asm__ volatile("invlpg (%0)"::"r"(a)); unframe(old&~0xFFFUL); }
+      if (old&1){ __asm__ volatile("invlpg (%0)"::"r"(a)); unframe(ADDRESS(old)); }
     }
     for (int i=0;i<512;i++) used|=t[i]!=0;
     if (!used) { *pd=0; __asm__ volatile("invlpg (%0)"::"r"(first)); unframe((u64)t); }
@@ -69,6 +73,33 @@ static void protect(u64 va, u64 len, int prot){
   if (va<VBASE) return;
   if (!prot) release(va,len);
   for (u64 a=va; a<va+len; a+=PAGE){ u64 *p=pte(a,!prot); if (!p) continue; if (!prot) *p=GUARD; else if (*p==GUARD) *p=0; }
+}
+
+/* ---- memory protection: no memory is both writable and executable ---- */
+/* the first GB, which boot.S maps writable and executable in 2 MB pages, from
+   start to end with these flags (0: not mapped). A 2 MB page that is only
+   partly in the range becomes 512 pages of 4 KB first. */
+static void set_access(u64 start, u64 end, u64 flags){
+  for (u64 a=start; a<end; ){
+    u64 *pd=entry(a,21,0);
+    if ((*pd&LARGE) && !(a&0x1FFFFF) && end-a>=0x200000) { *pd=flags?a|flags|LARGE:0; a+=0x200000; continue; }
+    if (*pd&LARGE) { u64 *t=(u64*)frame(); for (u64 i=0;i<512;i++) t[i]=(*pd&~LARGE)+i*PAGE; *pd=(u64)t|WRITABLE; }
+    *pte(a,0)=flags?a|flags:0; a+=PAGE;
+  }
+}
+static void protect_kernel(void){
+  u32 a=0x80000000, d, c=0; __asm__ volatile("cpuid":"+a"(a),"+c"(c),"=d"(d)::"ebx");
+  if (a>0x80000000) { a=0x80000001; c=0; __asm__ volatile("cpuid":"+a"(a),"+c"(c),"=d"(d)::"ebx"); } else d=0;
+  if (d&(1<<20)) { wrmsr(0xC0000080,rdmsr(0xC0000080)|0x800); no_execute=1UL<<63; }   /* EFER: NXE */
+  u64 text=(u64)__text_start, rodata=(u64)__text_end, data=(u64)__rodata_end;
+  set_access(0,PAGE,0);                              /* a null pointer faults */
+  set_access(PAGE,text,WRITABLE|no_execute);
+  set_access(text,rodata,READ_ONLY);                 /* the code, the only executable memory */
+  set_access(rodata,data,READ_ONLY|no_execute);
+  set_access(data,1UL<<30,WRITABLE|no_execute);      /* data, stacks, DMA buffers, all other RAM */
+  u64 r; __asm__ volatile("mov %%cr0,%0; or $0x10000,%0; mov %0,%%cr0":"=r"(r));   /* WP: read-only counts in ring 0 too */
+  __asm__ volatile("mov %%cr3,%0; mov %0,%%cr3":"=r"(r)::"memory");
+  say(no_execute?"kernel: memory protection on\n":"kernel: memory protection on, but this CPU cannot forbid executing data\n");
 }
 
 /* SIGSEGV for a guard page: the runtime's handler raises SystemStackError */
@@ -83,9 +114,11 @@ struct iframe { u64 ip, cs, fl, sp, ss; };
 __attribute__((interrupt)) static void on_fault(volatile struct iframe *f, u64 err){
   u64 va; __asm__ volatile("mov %%cr2,%0":"=r"(va));
   if (!(err&1) && va>=VBASE && va<vnext){ faults++; u64 *p=pte(va,1);
-    if (p && *p!=GUARD) { *p=frame()|3; return; }
+    if (p && *p!=GUARD) { *p=frame()|WRITABLE|no_execute; return; }
     if (p && segv_handler && alt_sp) { fault_va=va; f->ip=(u64)deliver_segv; f->sp=alt_sp-8; return; } }
-  say("\nPANIC: page fault at "); hex(va); say(" rip "); hex(f->ip); say("\n"); halt();
+  say("\nPANIC: page fault at "); hex(va); say(" rip "); hex(f->ip);
+  say(err&16?" (executing what is not code)":va<PAGE?" (null pointer)":(err&3)==3?" (writing to read-only memory)":" (no memory there)");
+  say("\n"); halt();
 }
 __attribute__((interrupt)) static void on_gp(struct iframe *f, u64 err){ say("\nPANIC: #GP rip "); hex(f->ip); say("\n"); halt(); }
 __attribute__((interrupt)) static void on_ud(struct iframe *f){ say("\nPANIC: #UD rip "); hex(f->ip); say("\n"); halt(); }
@@ -188,11 +221,13 @@ static void keep_boot_info(u32 *m){
   if (m[0]&64) { if (m[11]>sizeof boot_mmap) boot_info[11]=sizeof boot_mmap; memcpy(boot_mmap,reach(m[12],boot_info[11]),boot_info[11]); boot_info[12]=(u32)(u64)boot_mmap; }
 }
 /* the framebuffer, for Ruby (hw_boot_info): address, pitch, width, height,
-   bits per pixel, then position and size of red, green and blue; 0s if none */
-static u64 boot_fb[11];
+   bits per pixel, then position and size of red, green and blue; 0s if none.
+   After them the word at 0x40E, where a BIOS notes the segment of its extended
+   data area (lib/acpi.rb): it is in the first page, which protect_kernel takes away. */
+static u64 boot_fb[12];
 static void read_boot_info(u32 *mbi){
   u32 *m=reach((u64)mbi,sizeof boot_info); u8 *b=(u8*)m;
-  keep_boot_info(m);
+  keep_boot_info(m); __asm__ volatile("movzwl 0x40E,%k0":"=r"(boot_fb[11]));
   if ((m[0]&(1<<12)) && b[109]==1) {                    /* a framebuffer with RGB pixels */
     boot_fb[0]=*(u64*)(b+88); boot_fb[1]=m[24]; boot_fb[2]=m[25]; boot_fb[3]=m[26]; boot_fb[4]=b[108];
     for (int i=0;i<6;i++) boot_fb[5+i]=b[112+i];        /* GRUB aligns them to 4, unlike the spec's 110 */
@@ -210,6 +245,7 @@ void kmain(u32 *mbi){
   out8(0x3FB,0x80); out8(0x3F8,1); out8(0x3F9,0); out8(0x3FB,3); out8(0x3FA,7);
   say("kernel: boot info at "); hex((u64)mbi); say("\n");
   read_boot_info(mbi); next_frame=ram[0].start;
+  protect_kernel();
   wrmsr(0x277,0x0007040600070106UL);  /* PAT entry 1 (PWT alone) becomes write-combining, for the screen */
   u64 t=(u64)&tss; tss.ist[0]=(u64)(ist1+sizeof ist1); tss.ist[1]=(u64)(ist2+sizeof ist2); tss.iomap=sizeof tss;
   gdt[3]=(sizeof tss-1)|((t&0xFFFFFF)<<16)|(0x89UL<<40)|((t>>24&0xFF)<<56); gdt[4]=t>>32;
@@ -247,17 +283,17 @@ long hw_mouse(void){ return mr==mw ? -1 : mice[mr++]; }
 static int mappable(long phys, long len){ return phys>=0 && len>=0 && (u64)phys+len<=VBASE; }
 long hw_map(long phys, long len){
   if (!mappable(phys,len)) return 0;
-  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x18; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x18|no_execute; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
   return phys;
 }
 /* the screen: the same, but write-combining (PAT entry 1, see kmain), so the
    CPU sends pixel stores in bursts instead of one at a time */
 long hw_map_screen(long phys, long len){
   if (!mappable(phys,len)) return 0;
-  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x08; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
+  for (u64 a=phys&~0x1FFFFFUL; a<(u64)phys+len; a+=0x200000) { u64 *e=entry(a,21,1); if(e && !(*e&1)) { *e=a|0x83|0x08|no_execute; __asm__ volatile("invlpg (%0)"::"r"(a)); } }
   return phys;
 }
-long hw_boot_info(long n){ return n>=0 && n<11 ? (long)boot_fb[n] : 0; }
+long hw_boot_info(long n){ return n>=0 && n<12 ? (long)boot_fb[n] : 0; }
 /* physically contiguous memory for DMA (a sound card's buffers): identity-mapped */
 static u8 dma_pool[16<<20] __attribute__((aligned(4096))); static u64 dma_used;
 long hw_dma(long len){ u64 a=(u64)dma_pool+dma_used; len=(len+4095)&~4095L; if (dma_used+len>sizeof dma_pool) return 0; dma_used+=len; for(long i=0;i<len;i++) ((u8*)a)[i]=0; return (long)a; }

@@ -12,7 +12,7 @@ module HW
   @status_a_reads = []
 
   class << self
-    attr_accessor :cmos, :status_a_reads
+    attr_accessor :cmos, :status_a_reads, :ebda_segment
   end
 
   def self.reset
@@ -20,6 +20,7 @@ module HW
     @cmos = Hash.new(0)
     @status_a_reads = []
     @boot_info = 0
+    @ebda_segment = 0
   end
 
   def self.boot_info=(address)
@@ -43,6 +44,7 @@ module HW
   def self.hw_peek32(address) = hw_peek16(address) | (hw_peek16(address + 2) << 16)
   def self.hw_map(address, _length) = address
   def self.hw_multiboot = @boot_info
+  def self.hw_boot_info(field) = field == 11 ? @ebda_segment : 0
 
   def self.poke(address, bytes)
     bytes.each_with_index { |byte, i| @memory[address + i] = byte }
@@ -166,6 +168,13 @@ class AcpiTest < Minitest::Test
     assert_equal 0, Acpi.rsdp
     assert_equal 0, Acpi.pm_timer_port
     assert_equal 0, Acpi.hpet_base
+  end
+
+  def test_finds_the_rsdp_in_the_extended_bios_data_area
+    HW.ebda_segment = 0x9FC0
+    rsdp(0x9FC40, RSDT)
+    tables
+    assert_equal 0x9FC40, Acpi.rsdp
   end
 
   # UEFI: the RSDP is in the ACPI memory the multiboot memory map names

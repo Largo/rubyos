@@ -19,7 +19,7 @@ module Acpi
 
   BIOS_AREA = 0xE0000 # to 0xFFFFF, where a BIOS puts the RSDP
   BIOS_AREA_SIZE = 0x20000
-  EBDA_SEGMENT = 0x40E # where the BIOS notes its extended data area
+  EBDA_SEGMENT = 11 # hw_boot_info: where the BIOS says its extended data area is
   EBDA_SIZE = 1024 # the part of it the RSDP may be in
 
   MULTIBOOT_HAS_MEMORY_MAP = 0x40
@@ -100,7 +100,7 @@ module Acpi
   end
 
   def self.find_rsdp
-    ebda = HW.hw_peek16(EBDA_SEGMENT) << 4
+    ebda = HW.hw_boot_info(EBDA_SEGMENT) << 4
     found = ebda > 0x80000 && ebda < 0xA0000 ? scan(ebda, EBDA_SIZE) : 0
     found = scan(BIOS_AREA, BIOS_AREA_SIZE) if found == 0
     found = scan_firmware_memory if found == 0

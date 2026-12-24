@@ -186,7 +186,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `apps/` | The apps |
 | `apps/` | The apps; `apps/race/` has the scenes of Race, which are also handed to the interpreter as text |
 | `apps/welcome.rb`, `apps/tour.rb`, `apps/tour_script.rb`, `apps/tour_demo.rb`, `lib/wm_caption.rb` | The Welcome window, the tour's words (`say`, `show`, `type`, `press`, `wait`), its steps, its plasma, and the caption |
-| `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
+| `kernel.c`, `boot.S` | Multiboot entry, 64-bit mode, demand paging, memory protection, interrupt entry points, the Linux system calls the runtime makes, port and memory access for Ruby |
 | `wasm/` | The WebAssembly port: the machine the drivers see in the browser (screen, clock, sound card, disk, network card), Fibers by JSPI ([below](#in-the-browser)) |
 
 The C and assembly parts have to work before Ruby can allocate any memory. Ruby reaches the
@@ -201,6 +201,11 @@ statically with musl, as for a normal Linux program. The program then runs in ri
 
 - Spinel's garbage collector reserves 17 GB of address space and uses only a little of it, so
   `kernel.c` hands out physical pages on first access.
+- Memory is protected against the kernel's own mistakes: the code is read-only and the only memory
+  that can be executed, constants are read-only, and address 0 is not mapped, so a stray write or a
+  null pointer stops the kernel with a `PANIC` line on the serial port that names the address and the
+  reason. That is not a wall between programs: they all run in ring 0 and share one heap, which is
+  what lets `irb` reach the kernel's objects. `ruby tools/protection_check.rb` checks it in QEMU.
 - A stack overflow hits a guard page. `kernel.c` delivers that as the `SIGSEGV` the runtime
   expects, and the runtime raises `SystemStackError`.
 - Interpreted programs are preempted without a line of assembly, through the interpreter's own
