@@ -42,13 +42,10 @@ module TlsDissector
     at += 2 + NetBytes.u16(bytes, at) if at + 2 <= last
     at += 1 + bytes[at] if at < last
     at += 2
-    while at + 4 <= last
-      length = NetBytes.u16(bytes, at + 2)
-      # in it: the length of the list, the kind of name, the length of the name
-      return PacketDissector.printable(bytes, at + 9, [length - 5, last - at - 9].min) if NetBytes.u16(bytes, at) == HOST_NAME
+    at += 4 + NetBytes.u16(bytes, at + 2) while at + 4 <= last && NetBytes.u16(bytes, at) != HOST_NAME
+    return 'a server' if at + 4 > last
 
-      at += 4 + length
-    end
-    'a server'
+    # in it: the length of the list, the kind of name, the length of the name
+    PacketDissector.printable(bytes, at + 9, [NetBytes.u16(bytes, at + 2) - 5, last - at - 9].min)
   end
 end
