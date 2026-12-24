@@ -175,7 +175,7 @@ JavaScript (`web/`) instead, which play the hardware: screen, sound card, disk, 
 | `lib/wallpapers.rb`, `lib/wallpapers/`, `lib/preferences.rb`, `lib/wm_personal.rb` | The wallpapers of Settings and their painting task, the stored settings, what Settings changes on the desktop |
 | `lib/screen.rb` | Which screen to draw on: the Bochs display interface, or the framebuffer the firmware set up |
 | `lib/input.rb` | PS/2 keyboard and mouse drivers |
-| `lib/usb/` | USB: the xHCI controller driver, hubs, keyboards and mice in the boot protocol ([below](#usb-keyboards-and-mice)) |
+| `lib/usb/` | USB: the xHCI controller driver, hubs, keyboards and mice in the boot protocol ([below](#usb-keyboards-and-mice)), network adapters, also for Wi-Fi ([docs/WIFI.md](docs/WIFI.md)) |
 | `lib/sound_card.rb`, `lib/ac97.rb`, `lib/hd_audio.rb`, `lib/hda_link.rb`, `lib/hda_codec.rb`, `lib/synth.rb`, `lib/songs.rb` | Sound: what players need from a card and which card is used, the AC97 and Intel HD Audio drivers, synthesizer, songs |
 | `lib/hw.rb`, `lib/sched.rb`, `os.rb` | PCI, the clock, the Fiber scheduler, interrupt controller and timer setup |
 | `lib/timer.rb`, `lib/acpi.rb`, `lib/rtc.rb` | The timer: the processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock (found through the ACPI tables), with the old PIT as the fallback; `timer=pit`, `timer=pmtimer`, `timer=hpet` or `timer=rtc` on the kernel's command line picks one. The CMOS clock in BCD or binary, 12 or 24 hours |
@@ -356,7 +356,7 @@ desktop shrinks to that.
 | Screen | The framebuffer the firmware (UEFI GOP or VESA BIOS) set up, 32 bits a pixel | No graphics card driver: the resolution is the firmware's, and without a framebuffer the screen stays dark |
 | Keyboard, mouse | PS/2; USB keyboards and mice on an xHCI controller, also behind USB 2 and USB 1.1 hubs | EHCI/OHCI-only PCs (before about 2012), touchpads on I2C, keyboards outside the boot protocol; US layout only |
 | Disk | IDE, SATA (AHCI) and NVMe | Intel RST/RAID or VMD mode hides the disks: set the firmware to AHCI |
-| Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); wired, plain HTTP | Wi-Fi, Intel I225/I226, Realtek RTL8125 |
+| Network | Realtek RTL8139 and RTL8111/8168 (untested); Intel e1000, 82574L, 82576, I210/I211 and I217/I218/I219 (the last ones untested); USB adapters that speak NCM, ECM or RNDIS, among them Wi-Fi sticks made from an ESP32-S3 or a Pico W and phones that share their connection (untested, [docs/WIFI.md](docs/WIFI.md)); plain HTTP | Built-in Wi-Fi and Wi-Fi sticks from a shop, Intel I225/I226, Realtek RTL8125 |
 | Sound | AC97, Intel HD Audio (analog outputs) | Controllers that need a DSP (many laptops since 2015), speaker amplifiers on a codec GPIO |
 | Timer | The processor's local APIC timer, measured against the ACPI PM timer, the HPET or the CMOS clock; the old PIT where it has none | |
 | Memory | Up to 1 GB is used, from the firmware's memory map | |

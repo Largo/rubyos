@@ -13,14 +13,24 @@ class UsbDevice
   # requests
   GET_DESCRIPTOR = 6
   SET_CONFIGURATION = 9
+  SET_INTERFACE = 11
+  CLEAR_FEATURE = 1
+  ENDPOINT_HALT = 0
   DEVICE_DESCRIPTOR = 1
   CONFIGURATION_DESCRIPTOR = 2
+  STRING_DESCRIPTOR = 3
   INTERFACE_DESCRIPTOR = 4
   ENDPOINT_DESCRIPTOR = 5
+  CLASS_DESCRIPTOR = 0x24 # what a communications interface says about itself
+  UNION = 6 # subtypes: which interface carries the data
+  ETHERNET = 15 # which string is the card's address
   HUB_CLASS = 9
+  MOST_CONFIGURATIONS = 4
 
   # endpoint types in an endpoint context
+  BULK_OUT_TYPE = 2
   CONTROL_TYPE = 4
+  BULK_IN_TYPE = 6
   INTERRUPT_IN_TYPE = 7
   ERRORS_ALLOWED = 3
 
@@ -41,6 +51,8 @@ class UsbDevice
     @slot = 0
     @device_class = 0
     @configuration = 0
+    @configuration_count = 1
+    @name_string = 0
     @interfaces = []
     @ready = false
     @input = 0
@@ -64,7 +76,7 @@ class UsbDevice
 
     pause = HW.hw_ticks + 2 # some devices need a moment after taking their address
     nil while HW.hw_ticks < pause
-    @ready = device_descriptor_read? && configuration_read?
+    @ready = device_descriptor_read? && configuration_read?(0)
   end
 
   # gives the slot and the memory back (the device went away)
@@ -84,17 +96,78 @@ class UsbDevice
     @controller.control_done?(@slot, @control_ring, request_type, request, value, index, length)
   end
 
+  # a control transfer that carries bytes to the device
+  def control_sent?(request_type, request, value, index, bytes)
+    bytes.each_with_index { |byte, offset| HW.hw_poke8(@controller.buffer + offset, byte) }
+    control_done?(request_type, request, value, index, bytes.size)
+  end
+
+  # picks one of the settings an interface can work in
+  def setting_chosen?(interface, alternate) = control_done?(0x01, SET_INTERFACE, alternate, interface, 0)
+
+  # The controller stops an endpoint after an error. It goes on from the
+  # ring's next free TRB, and the device forgets its side of the error.
+  def restart_bulk(index, address, ring)
+    @controller.restart_endpoint(@slot, index, ring)
+    control_done?(0x02, CLEAR_FEATURE, ENDPOINT_HALT, address, 0)
+    nil
+  end
+
+  # The device's network function, or nil. A device may offer several
+  # configurations (Realtek's USB cards: their own protocol first, the
+  # standard one second), so all are read; the one with the best function is
+  # used from here on, or the first if none has any.
+  def network_function
+    first_interfaces = @interfaces
+    first_configuration = @configuration
+    best = UsbNetworkFunction.find(@interfaces, @configuration)
+    (1...@configuration_count).each do |index|
+      break unless configuration_read?(index)
+
+      other = UsbNetworkFunction.find(@interfaces, @configuration)
+      best = other if other && (best.nil? || other.kind < best.kind)
+    end
+    @interfaces = first_interfaces
+    @configuration = best ? best.configuration : first_configuration
+    best
+  end
+
+  # what the device calls itself, or ''
+  def product_name = string(@name_string)
+
+  # A string of the device's, or '' if it has none by that number. Strings
+  # are UTF-16; what is not ASCII becomes '?'.
+  def string(number)
+    return '' if number == 0 || !descriptor_read?(STRING_DESCRIPTOR, 0, 0, 4)
+
+    language = word(2)
+    return '' unless descriptor_read?(STRING_DESCRIPTOR, number, language, 255)
+
+    text = ''.dup
+    offset = 2
+    while offset + 1 < byte(0)
+      code = word(offset)
+      text << (code >= 0x20 && code < 0x7F ? code.chr : '?')
+      offset += 2
+    end
+    text
+  end
+
   def byte(offset) = HW.hw_peek8(@controller.buffer + offset)
   def word(offset) = HW.hw_peek16(@controller.buffer + offset)
 
-  # Configures the device with these interrupt IN endpoints, each
-  # [context index, packet size, the descriptor's interval, ring]. A hub
-  # passes its port count and its think time.
+  # Configures the device with these endpoints, each [context index, packet
+  # size, the descriptor's interval, ring, endpoint type]. A hub passes its
+  # port count and its think time.
   def configured?(endpoints, hub_ports, think_time)
     last = 1
     add = 1 # the slot context
-    endpoints.each do |index, packet_size, interval, ring|
-      write_interrupt_endpoint(index, packet_size, interval, ring)
+    endpoints.each do |index, packet_size, interval, ring, type|
+      if type == INTERRUPT_IN_TYPE
+        write_interrupt_endpoint(index, packet_size, interval, ring)
+      else
+        write_bulk_endpoint(index, packet_size, ring, type)
+      end
       add |= 1 << index
       last = index if index > last
     end
@@ -139,6 +212,14 @@ class UsbDevice
     HW.hw_poke32(endpoint + 16, packet_size | (packet_size << 16))
   end
 
+  def write_bulk_endpoint(index, packet_size, ring, type)
+    endpoint = context(index)
+    HW.hw_poke32(endpoint, 0)
+    HW.hw_poke32(endpoint + 4, (ERRORS_ALLOWED << 1) | (type << 3) | (packet_size << 16))
+    HW.hw_poke64(endpoint + 8, ring.dequeue_pointer)
+    HW.hw_poke32(endpoint + 16, 1024) # the average TRB, roughly
+  end
+
   # The controller counts intervals as 2^n * 125 microseconds. Low- and
   # full-speed devices give theirs in milliseconds, faster ones as n + 1.
   def xhci_interval(interval)
@@ -169,13 +250,15 @@ class UsbDevice
   # The first 8 bytes hold the control endpoint's packet size; with that
   # known, the whole descriptor.
   def device_descriptor_read?
-    return false unless descriptor_read?(DEVICE_DESCRIPTOR, 8)
+    return false unless descriptor_read?(DEVICE_DESCRIPTOR, 0, 0, 8)
 
     packet_size = @speed == SUPER_SPEED ? 1 << byte(7) : byte(7)
     return false unless packet_size == first_packet_size || packet_size_updated?(packet_size)
-    return false unless descriptor_read?(DEVICE_DESCRIPTOR, 18)
+    return false unless descriptor_read?(DEVICE_DESCRIPTOR, 0, 0, 18)
 
     @device_class = byte(4)
+    @name_string = byte(15)
+    @configuration_count = byte(17).clamp(1, MOST_CONFIGURATIONS)
     true
   end
 
@@ -186,15 +269,17 @@ class UsbDevice
     @controller.context_evaluated?(@slot, @input)
   end
 
-  def descriptor_read?(type, length) = control_done?(0x80, GET_DESCRIPTOR, type << 8, 0, length)
+  def descriptor_read?(type, number, language, length)
+    control_done?(0x80, GET_DESCRIPTOR, (type << 8) | number, language, length)
+  end
 
-  # The first configuration, with its interfaces and their endpoints, which
+  # The configuration of that number (from 0), with its interfaces and their endpoints, which
   # follow it in one block.
-  def configuration_read?
-    return false unless descriptor_read?(CONFIGURATION_DESCRIPTOR, 9)
+  def configuration_read?(number)
+    return false unless descriptor_read?(CONFIGURATION_DESCRIPTOR, number, 0, 9)
 
     total = word(2).clamp(9, 4096)
-    return false unless descriptor_read?(CONFIGURATION_DESCRIPTOR, total)
+    return false unless descriptor_read?(CONFIGURATION_DESCRIPTOR, number, 0, total)
 
     @configuration = byte(5)
     read_interfaces(total)
@@ -202,6 +287,7 @@ class UsbDevice
   end
 
   def read_interfaces(total)
+    @interfaces = []
     offset = 0
     while offset + 2 <= total
       length = byte(offset)
@@ -211,50 +297,76 @@ class UsbDevice
       when INTERFACE_DESCRIPTOR then add_interface(offset)
       when ENDPOINT_DESCRIPTOR
         add_endpoint(offset) unless @interfaces.empty?
+      when CLASS_DESCRIPTOR
+        add_class_descriptor(offset) unless @interfaces.empty?
       end
       offset += length
     end
   end
 
-  # An alternate setting of an interface is kept as an interface of no
-  # class: the endpoints after it are its own, and none is used.
+  # An alternate setting of an interface is kept as an interface of its own,
+  # with the endpoints that follow it. Only network adapters use one.
   def add_interface(offset)
-    alternate = byte(offset + 3) != 0
-    interface_class = alternate ? 0 : byte(offset + 5)
-    @interfaces << UsbInterface.new(byte(offset + 2), interface_class, byte(offset + 6), byte(offset + 7))
+    @interfaces << UsbInterface.new(byte(offset + 2), byte(offset + 3), byte(offset + 5), byte(offset + 6),
+                                    byte(offset + 7))
+  end
+
+  def add_class_descriptor(offset)
+    interface = @interfaces.last
+    return if interface.interface_class != UsbInterface::COMMUNICATIONS
+
+    case byte(offset + 2)
+    when UNION then interface.data_interface = byte(offset + 4)
+    when ETHERNET then interface.address_string = byte(offset + 3)
+    end
   end
 
   def add_endpoint(offset)
     address = byte(offset + 2)
-    interrupt = byte(offset + 3) & 3 == 3
-    @interfaces.last.take_endpoint(address, word(offset + 4) & 0x7FF, byte(offset + 6)) if interrupt
+    packet_size = word(offset + 4) & 0x7FF
+    case byte(offset + 3) & 3
+    when 2 then @interfaces.last.take_bulk_endpoint(address, packet_size)
+    when 3 then @interfaces.last.take_endpoint(address, packet_size, byte(offset + 6))
+    end
   end
 end
 
 # An interface of a device's configuration, with its first interrupt IN
-# endpoint (the one keyboards, mice and hubs report through).
+# endpoint (the one keyboards, mice and hubs report through) and its bulk
+# endpoints (the ones network adapters send frames through).
 class UsbInterface
+  COMMUNICATIONS = 2
   HID = 3
   BOOT = 1
   KEYBOARD = 1
   MOUSE = 2
 
-  attr_reader :number, :interface_class, :subclass, :protocol,
-              :endpoint, :packet_size, :interval
+  attr_reader :number, :alternate, :interface_class, :subclass, :protocol,
+              :endpoint, :packet_size, :interval, :bulk_in, :bulk_out, :bulk_packet_size
+  # of a network function: the interface with the bulk endpoints, and the
+  # number of the string that holds the card's address
+  attr_accessor :data_interface, :address_string
 
-  def initialize(number, interface_class, subclass, protocol)
+  def initialize(number, alternate, interface_class, subclass, protocol)
     @number = number
+    @alternate = alternate
     @interface_class = interface_class
     @subclass = subclass
     @protocol = protocol
     @endpoint = 0
     @packet_size = 0
     @interval = 0
+    @bulk_in = 0
+    @bulk_out = 0
+    @bulk_packet_size = 0
+    @data_interface = number + 1
+    @address_string = 0
   end
 
   def boot_keyboard? = boot_hid? && @protocol == KEYBOARD
   def boot_mouse? = boot_hid? && @protocol == MOUSE
-  def boot_hid? = @interface_class == HID && @subclass == BOOT && @endpoint != 0
+  def boot_hid? = @alternate == 0 && @interface_class == HID && @subclass == BOOT && @endpoint != 0
+  def bulk? = @bulk_in != 0 && @bulk_out != 0
 
   # the endpoint's context index: twice its number, plus one going in
   def endpoint_index = ((@endpoint & 0x0F) * 2) + 1
@@ -265,5 +377,15 @@ class UsbInterface
     @endpoint = address
     @packet_size = packet_size
     @interval = interval
+  end
+
+  # the first of each direction
+  def take_bulk_endpoint(address, packet_size)
+    @bulk_packet_size = packet_size
+    if address & 0x80 != 0
+      @bulk_in = address if @bulk_in == 0
+    elsif @bulk_out == 0
+      @bulk_out = address
+    end
   end
 end

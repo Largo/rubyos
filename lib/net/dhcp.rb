@@ -49,6 +49,12 @@ class DhcpClient < NetOperation
     send_message(@offered == IPv4::NONE ? DISCOVER : ASK)
   end
 
+  # a new client may open the port next
+  def cancel
+    @socket.close unless done?
+    super
+  end
+
   private
 
   def stop(reason)

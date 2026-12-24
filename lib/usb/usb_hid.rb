@@ -31,8 +31,8 @@ class UsbPipe
   def index = @interface.endpoint_index
   def length = @interface.packet_size.clamp(1, 64)
 
-  # [context index, packet size, interval, ring], for UsbDevice#configure
-  def endpoint = [index, @interface.packet_size, @interface.interval, @ring]
+  # [context index, packet size, interval, ring, type], for UsbDevice#configured?
+  def endpoint = [index, @interface.packet_size, @interface.interval, @ring, UsbDevice::INTERRUPT_IN_TYPE]
 
   def ask
     @device.controller.request_report(@device.slot, index, @ring, @buffer, length)

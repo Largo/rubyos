@@ -190,6 +190,17 @@ class Xhci
     ring_doorbell(slot, endpoint)
   end
 
+  # Queues a bulk transfer of length bytes from or into buffer, which must
+  # not cross a 64 KB boundary. Returns the address of its TRB, which the
+  # event about it names. Sending a multiple of the packet size needs an
+  # empty packet after it, so the device sees the end: end_mark adds one.
+  def request_bulk(slot, endpoint, ring, buffer, length, end_mark)
+    address = ring.push(buffer, 0, length, (NORMAL << 10) | INTERRUPT_ON_COMPLETION)
+    ring.push(buffer, 0, 0, NORMAL << 10) if end_mark
+    ring_doorbell(slot, endpoint)
+    address
+  end
+
   # the events since the last call: finished transfers, ports that changed
   def poll
     events = @waiting

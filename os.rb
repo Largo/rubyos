@@ -29,6 +29,10 @@ require_relative 'lib/network_card'
 require_relative 'lib/rtl8139'
 require_relative 'lib/e1000'
 require_relative 'lib/rtl8169'
+require_relative 'lib/usb/usb_bulk'
+require_relative 'lib/usb/usb_network'
+require_relative 'lib/usb/usb_ncm'
+require_relative 'lib/usb/usb_rndis'
 require_relative 'lib/net/bytes'
 require_relative 'lib/net/network'
 require_relative 'lib/net/tcp'
@@ -127,7 +131,7 @@ module RubyOS
     @files = FileStore.new(RubyFS.new(Disk.find))
     @net = Network.new(NetworkCard.find)
     Serial.log(@net.present? ? "net: #{@net.card_name}, #{MacAddress.text(@net.mac)}" : 'net: no network card')
-    Usb.start # keyboards and mice on USB, for PCs without PS/2 ones
+    Usb.start # keyboards and mice, for PCs without PS/2 ones, and network adapters
     t = HW.hw_ticks
     @wm = WM.new(Screen.width, Screen.height, Screen.origin, @host_link)
     HW.hw_outb(0xA1, 0xEF) # IRQ 12, the mouse
@@ -137,7 +141,7 @@ module RubyOS
     Welcome.greet
     @sched.spawn('desktop') { desktop_task }
     @sched.spawn('disk') { @files.write_behind }
-    @sched.spawn('net') { @net.run } if @net.present?
+    @sched.spawn('net') { @net.run } # also without a card: a USB adapter may be plugged in
     @sched.run
   end
 

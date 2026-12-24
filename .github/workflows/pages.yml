@@ -32,6 +32,7 @@ jobs:
       - run: ruby test/xray_test.rb
       - run: ruby test/pc_boot_test.rb
       - run: ruby test/usb_test.rb
+      - run: ruby test/usb_network_test.rb
       - run: ruby test/disk_test.rb
       - run: ruby test/network_cards_test.rb
       - run: ruby test/timer_test.rb

@@ -81,6 +81,10 @@ class Network
   FRAMES_PER_TURN = 32
   FIRST_FREE_PORT = 49_152
   LAST_PORT = 65_535
+  # ticks from one unanswered question for an address to the next, on a
+  # network that may be joined later; doubled each time up to the longest
+  ASK_AGAIN = 1000
+  ASK_AGAIN_LONGEST = 6000
 
   # address, netmask, gateway and dns_server are IPv4 addresses (0: not known yet);
   # names is what DNS has answered so far; capture is the packet inspector's tap (lib/net/capture.rb)
@@ -88,6 +92,11 @@ class Network
 
   def initialize(card)
     @card = card
+    @built_in = card # used while no USB adapter is plugged in
+    @dhcp = nil
+    @returns = 0 # of the card's network, that we know of
+    @ask_again_at = 0
+    @ask_again_wait = ASK_AGAIN
     @address = IPv4::NONE
     @netmask = IPv4::NONE
     @gateway = IPv4::NONE
@@ -118,13 +127,50 @@ class Network
     @dns_server = dns_server
   end
 
-  # the net task: asks for an address, then keeps the network going
+  # The net task: asks for an address, then keeps the network going. A USB
+  # adapter is used in place of the built-in card while it is plugged in: most
+  # PCs have a card, with or without a cable in it.
   def run
-    start(DhcpClient.new(self))
+    use(Usb.network_card || @built_in)
     loop do
+      card = Usb.network_card || @built_in
+      use(card) unless card.equal?(@card)
+      look_after_address
       poll
       Fiber.yield
     end
+  end
+
+  # goes over to another card: a new network, where nothing we know holds
+  def use(card)
+    @card = card
+    @returns = card.returns
+    @ask_again_wait = ASK_AGAIN
+    @neighbors = {}
+    @held = []
+    ask_for_address
+  end
+
+  # asks again when the network came back (it may be another one), and when
+  # nobody answered on one that may be joined later
+  def look_after_address
+    if @card.returns != @returns
+      @returns = @card.returns
+      ask_for_address
+    elsif @card.joins_later? && !up? && @dhcp&.done? && HW.hw_ticks >= @ask_again_at
+      ask_for_address
+    end
+  end
+
+  # forgets the address we have, and asks for one if there is a card
+  def ask_for_address
+    @dhcp&.cancel
+    configure(IPv4::NONE, IPv4::NONE, IPv4::NONE, IPv4::NONE)
+    return unless present?
+
+    @ask_again_at = HW.hw_ticks + @ask_again_wait
+    @ask_again_wait = [@ask_again_wait * 2, ASK_AGAIN_LONGEST].min
+    @dhcp = start(DhcpClient.new(self))
   end
 
   # takes an operation into its care: it gets a step on every poll until it is done
